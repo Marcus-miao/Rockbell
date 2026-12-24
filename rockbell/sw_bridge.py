@@ -2753,6 +2753,14 @@ class SolidWorksBridge:
             r_m = r_mm / 1000.0
             target_kind = str(op_cfg.get("edge_target") or "smart_outer")
             seg_d = float(op_cfg.get("target_segment_d", 0.0))
+            if target_kind in ("top_outer", "bottom_outer", "all_outer") and r_mm > (span_y * 1000.0) + 0.15:
+                sy_mm = span_y * 1000.0
+                sug_r = max(0.5, round(sy_mm * 0.75, 1))
+                raise SWBridgeError(
+                    f"倒顶/底面水平边圆角 R{r_mm:g} mm 超出零件厚度：当前零件高度/厚度总共只有 {sy_mm:.1f} mm，"
+                    f"顶/底面边线的圆角半径不能大于板厚（建议 ≤ R{sug_r:g} mm）！"
+                    f"如果你其实是想把板子外周四个直角拐弯磨圆，请改写『把外边四个竖角倒半径 {r_mm:g} 的圆角』。"
+                )
             target_edges = self._pick_target_edges(edge_records, box6, target_kind, r_m, seg_d)
             if not target_edges:
                 raise SWBridgeError("当前零件上未找到可倒圆角的对应棱边。")
@@ -2764,6 +2772,13 @@ class SolidWorksBridge:
             w_m = w_mm / 1000.0
             target_kind = str(op_cfg.get("edge_target") or "smart_outer")
             seg_d = float(op_cfg.get("target_segment_d", 0.0))
+            if target_kind in ("top_outer", "bottom_outer", "all_outer") and w_mm > (span_y * 1000.0) + 0.15:
+                sy_mm = span_y * 1000.0
+                sug_c = max(0.3, round(sy_mm * 0.7, 1))
+                raise SWBridgeError(
+                    f"倒顶/底面边斜角 C{w_mm:g} mm 超出零件厚度：当前零件高度/厚度总共只有 {sy_mm:.1f} mm，"
+                    f"顶/底面边线的 45° 斜角宽度不能大于板厚（建议 ≤ C{sug_c:g} mm）！"
+                )
             target_edges = self._pick_target_edges(edge_records, box6, target_kind, w_m, seg_d)
             if not target_edges:
                 raise SWBridgeError("当前零件上未找到可倒斜角的对应棱边。")
@@ -2772,12 +2787,21 @@ class SolidWorksBridge:
 
         elif op == "add_shell":
             w_mm = max(0.5, float(op_cfg.get("wall", 2.5)))
+            min_span_mm = min(span_x, span_y, span_z) * 1000.0
+            if w_mm * 2.0 >= min_span_mm - 0.25:
+                sug_w = max(0.5, round(min_span_mm * 0.22, 1))
+                raise SWBridgeError(
+                    f"抽壳壁厚超出零件尺寸：当前零件最薄方向总共只有 {min_span_mm:.1f} mm，"
+                    f"而你输入的单边壁厚为 {w_mm:g} mm（两侧壁厚合计 {w_mm * 2.0:g} mm 已超过零件厚度），无法掏空！"
+                    f"请将壁厚改小到 {sug_w:g} mm 以内。"
+                )
             open_face = str(op_cfg.get("open_face") or "top")
             created_feat = self._apply_shell_on_doc(doc, w_mm / 1000.0, open_face)
             feat_label = f"薄壁抽壳{w_mm:g}mm"
 
         elif op == "cut_hole":
             hd_m = max(1.0, float(op_cfg.get("hole_d", 16.0))) / 1000.0
+            hd_mm = hd_m * 1000.0
             depth_m = max(0.0, float(op_cfg.get("depth", 0.0))) / 1000.0
             axis = str(op_cfg.get("axis") or "y")
             entry = str(op_cfg.get("entry_side") or ("bottom" if axis == "y" and op_cfg.get("position") == "bottom" else "top"))
@@ -2788,7 +2812,34 @@ class SolidWorksBridge:
             only_wall = bool(op_cfg.get("only_wall", False))
             sym_lr = bool(op_cfg.get("symmetric_lr", False))
 
+            if axis == "y":
+                fw1, fw2, max_dp_mm = span_x * 1000.0, span_z * 1000.0, span_y * 1000.0
+            elif axis == "x":
+                fw1, fw2, max_dp_mm = span_z * 1000.0, span_y * 1000.0, span_x * 1000.0
+            else:
+                fw1, fw2, max_dp_mm = span_x * 1000.0, span_y * 1000.0, span_z * 1000.0
+
+            if hd_mm >= max(fw1, fw2) - 0.2:
+                sug_hd = max(1.5, round(min(fw1, fw2) * 0.65, 1))
+                raise SWBridgeError(
+                    f"孔径过大超出当前零件：当前零件该面总尺寸仅为 {fw1:.1f} × {fw2:.1f} mm，"
+                    f"你输入的孔直径 Ø{hd_mm:g} mm 比零件还大，会把整个零件切没！请改小到 Ø{sug_hd:g} mm 以内。"
+                )
+            if depth_m > 0.0003 and (depth_m * 1000.0) > max_dp_mm + 0.5:
+                sug_dp = max(1.0, round(max_dp_mm - 2.0, 1))
+                raise SWBridgeError(
+                    f"盲孔深度超出零件厚度：当前零件沿钻孔方向总厚只有 {max_dp_mm:.1f} mm，"
+                    f"而你输入的盲孔深度为 {depth_m * 1000.0:g} mm（已直接穿透零件）！"
+                    f"若要打穿请改写『通孔』；若要留底盲孔请把深度改到 {sug_dp:g} mm 以内。"
+                )
+
             px, py, pz = self._resolve_anchor_xyz(anchors, box6, ox_m, oy_m, edge_records)
+            if axis == "y" and not (sym_lr or "sym_x_margin" in anchors or "sym_x_spacing" in anchors):
+                if (px + hd_m / 2.0 <= xmin + 0.0003) or (px - hd_m / 2.0 >= xmax - 0.0003) or (pz + hd_m / 2.0 <= zmin + 0.0003) or (pz - hd_m / 2.0 >= zmax - 0.0003):
+                    raise SWBridgeError(
+                        f"打孔位置跑出零件外面了：当前零件水平尺寸只有 {span_x * 1000.0:.1f} × {span_z * 1000.0:.1f} mm，"
+                        f"你指定的距边缘/中心偏移量已超出零件范围（打在空气里）！请减小偏移距离。"
+                    )
 
             if axis == "y":
                 pts_xz = []
@@ -3377,7 +3428,11 @@ class SolidWorksBridge:
                     and math.hypot(r["center"][0] - cx, r["center"][2] - cz) < 0.002
                     and 0.001 < r["radius"] < max_outer_r
                 ]
-                r_bore = min(bore_circles) if bore_circles else 0.010
+                if not bore_circles:
+                    raise SWBridgeError(
+                        "无法开内孔平键槽：当前零件中心还没有轴孔！请先执行一步『在正中间打一个贯穿圆孔（如直径20）』，有了轴孔才能在孔壁上挖键槽。"
+                    )
+                r_bore = min(bore_circles)
                 self._begin_sketch(doc, sk_mgr, 1)
                 self._draw_poly(sk_mgr, [
                     (cx, -cz - kw_m / 2.0),
@@ -3774,9 +3829,57 @@ class SolidWorksBridge:
                     feat_label = "顶部圆柱凸台"
 
         if created_feat is None:
-            raise SWBridgeError(f"特征『{op}』未能成功生成（请检查尺寸是否超出当前实体边界）。")
+            sx_mm, sz_mm, sy_mm = span_x * 1000.0, span_z * 1000.0, span_y * 1000.0
+            min_mm = min(sx_mm, sz_mm, sy_mm)
+            if op == "add_fillet":
+                r_req = float(op_cfg.get("radius", 5.0))
+                sug_r = max(0.5, round(min_mm * 0.35, 1))
+                raise SWBridgeError(
+                    f"倒圆角 R{r_req:g} mm 超出当前零件可容纳范围：当前零件外包络为 {sx_mm:.1f} × {sz_mm:.1f} × 高{sy_mm:.1f} mm，"
+                    f"圆角半径 R{r_req:g} 大于目标棱边相邻面的可用厚度/宽度，导致圆角曲面自相交！"
+                    f"请将半径改小（建议 ≤ R{sug_r:g} mm），或若只想倒竖直四角请明确写『四个竖角倒 R{r_req:g} 圆角』。"
+                )
+            if op == "add_chamfer":
+                w_req = float(op_cfg.get("width", 2.0))
+                sug_c = max(0.5, round(min_mm * 0.30, 1))
+                raise SWBridgeError(
+                    f"倒斜角 C{w_req:g} mm 超出当前零件棱边宽度：当前零件尺寸为 {sx_mm:.1f} × {sz_mm:.1f} × 高{sy_mm:.1f} mm，"
+                    f"倒角宽度 C{w_req:g} 过大无法切削！请改小到 C{sug_c:g} mm 以内。"
+                )
+            if op == "add_shell":
+                w_req = float(op_cfg.get("wall", 2.5))
+                raise SWBridgeError(
+                    f"抽壳（壁厚 {w_req:g} mm）失败：当前零件尺寸为 {sx_mm:.1f} × {sz_mm:.1f} × 高{sy_mm:.1f} mm。"
+                    f"常见原因：① 零件已经被抽壳掏空过；② 壁厚 {w_req:g} mm 大于零件外表面已有的小圆角半径导致内壁破面（建议减小壁厚，或先抽壳再倒小圆角）。"
+                )
+            raise SWBridgeError(
+                f"工序『{feat_label}』未能成功生成：当前零件尺寸为 {sx_mm:.1f} × {sz_mm:.1f} × 高{sy_mm:.1f} mm，"
+                f"请检查所填尺寸或定位距离是否超出了当前零件实体边界。"
+            )
 
         fw_new = sw_wrap(created_feat)
+        # Guard against SolidWorks creating a Red-X rebuild-error feature in the tree!
+        err_code = 0
+        try:
+            is_warn = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, False)
+            err_code = int(fw_new.GetErrorCode2(is_warn) or 0)
+            if bool(is_warn.value):
+                err_code = 0
+        except Exception:
+            err_code = 0
+        if err_code != 0:
+            try:
+                doc.ClearSelection2(True)
+                if fw_new.Select2(False, 0):
+                    sw_wrap(sw_get(doc, "Extension")).DeleteSelection2(1)
+            except Exception:
+                pass
+            sx_mm, sz_mm, sy_mm = span_x * 1000.0, span_z * 1000.0, span_y * 1000.0
+            raise SWBridgeError(
+                f"工序『{feat_label}』触发几何重建冲突（已自动为您清理报错红叉）："
+                f"当前零件尺寸为 {sx_mm:.1f} × {sz_mm:.1f} × 高{sy_mm:.1f} mm，请检查输入的毫米数值是否过大或穿过相邻特征边界。"
+            )
+
         clean_nm = f"{next_idx:02d}_{feat_label}"
         try:
             fw_new.Name = clean_nm

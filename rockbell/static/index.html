@@ -476,14 +476,196 @@ button.mini { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
   color: var(--orange);
 }
 
-/* Recipe Step Timeline */
+/* Progressive Dual-Stage Modeling Studio & Step Cards */
+.stage-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+@media (max-width: 1100px) {
+  .stage-grid { grid-template-columns: 1fr; }
+}
+.stage-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-light);
+  border-radius: 12px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.stage-card.stage-base {
+  border-top: 4px solid var(--orange-bright);
+}
+.stage-card.stage-next {
+  border-top: 4px solid var(--emerald);
+  background: linear-gradient(180deg, #F0FDF4 0%, #FFFFFF 95px);
+}
+.stage-card.pulse-focus {
+  box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.22), var(--shadow-card);
+  border-color: var(--emerald);
+}
+.stage-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 99px;
+}
+.stage-step-pill.base { background: var(--orange-soft); color: var(--orange); border: 1px solid var(--orange-border); }
+.stage-step-pill.next { background: var(--emerald); color: #FFFFFF; }
+
+.timeline-bar {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-left: 4px solid var(--graphite);
+  border-radius: 11px;
+  padding: 13px 18px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-card);
+}
+.tl-track {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+}
+.tl-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--graphite);
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.tl-node:hover {
+  border-color: var(--orange);
+  background: var(--orange-soft);
+  color: var(--orange);
+}
+.tl-node .tl-idx {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--emerald);
+  color: #FFFFFF;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+.tl-node.next-target {
+  background: var(--emerald-soft);
+  border: 1.5px dashed var(--emerald);
+  color: var(--emerald);
+  cursor: default;
+}
+.tl-arrow {
+  color: var(--ink-muted);
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.quick-act-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 9px;
+}
+.quick-act-btn {
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: #FFFFFF;
+  border: 1px solid var(--emerald-border);
+  color: #065F46;
+  font-weight: 700;
+  cursor: pointer;
+}
+.quick-act-btn:hover {
+  background: var(--emerald);
+  border-color: var(--emerald);
+  color: #FFFFFF;
+}
+
+/* Pinpoint Error / Missing-Dimension Diagnostic Card */
+.diag-alert {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #FEF2F2;
+  border: 1.5px solid #FCA5A5;
+  border-left: 5px solid var(--crimson);
+  color: var(--ink-primary);
+  animation: fadeIn 0.15s ease-out;
+}
+.diag-alert.stage_mismatch {
+  background: #FFFBEB;
+  border-color: #FCD34D;
+  border-left-color: var(--amber);
+}
+.diag-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #991B1B;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.diag-alert.stage_mismatch .diag-title { color: #92400E; }
+.diag-row {
+  margin-top: 7px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+.diag-fill-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border: 1px solid var(--border-strong);
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.diag-fill-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.diag-fill-field label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--crimson);
+}
+.diag-fill-field input {
+  width: 126px;
+  font-family: var(--mono);
+  font-weight: 800;
+  border-color: var(--crimson);
+  background: #FFFDFD;
+  padding: 5px 9px;
+}
+
+/* Visually Distinct Color-Coded Step Timeline */
 .order-banner {
   background: var(--amber-soft);
   border: 1px solid var(--amber-border);
   border-left: 4px solid var(--amber);
   border-radius: 8px;
   padding: 11px 14px;
-  margin: 14px 0;
+  margin: 12px 0;
   font-size: 12.5px;
   color: #92400E;
   line-height: 1.6;
@@ -491,58 +673,96 @@ button.mini { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
 .step-list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 14px;
+  gap: 13px;
+  margin-top: 12px;
 }
 .step-card {
   display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-columns: 62px minmax(0, 1fr);
   gap: 14px;
-  padding: 15px 16px;
-  border-radius: 10px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-light);
+  padding: 15px 17px;
+  border-radius: 11px;
+  background: #FFFFFF;
+  border: 1.5px solid var(--border-light);
+  border-left: 5px solid #2563EB;
+  transition: all 0.15s ease;
+}
+.step-card.op-base   { border-left-color: #2563EB; background: linear-gradient(90deg, #EFF6FF 0%, #FFFFFF 90px); }
+.step-card.op-add    { border-left-color: #EA580C; background: linear-gradient(90deg, #FFF7ED 0%, #FFFFFF 90px); }
+.step-card.op-cut    { border-left-color: #E11D48; background: linear-gradient(90deg, #FFF1F2 0%, #FFFFFF 90px); }
+.step-card.op-modify { border-left-color: #059669; background: linear-gradient(90deg, #ECFDF5 0%, #FFFFFF 90px); }
+.step-card.focused-step {
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.18), var(--shadow-card);
+  border-color: var(--orange);
+}
+.step-card.done-step {
+  opacity: 0.68;
 }
 .step-num {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+  width: 52px;
+  height: 52px;
+  border-radius: 11px;
   background: var(--graphite);
   color: #FFFFFF;
   font-family: var(--mono);
-  font-size: 16px;
+  font-size: 13px;
   font-weight: 800;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 3px 0 var(--orange-bright);
+  line-height: 1.15;
 }
+.step-card.op-base .step-num   { background: #1D4ED8; }
+.step-card.op-add .step-num    { background: #EA580C; }
+.step-card.op-cut .step-num    { background: #BE123C; }
+.step-card.op-modify .step-num { background: #047857; }
 .step-hdr {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
+.step-op-tag {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 2px 9px;
+  border-radius: 6px;
+}
+.op-base .step-op-tag   { background: #DBEAFE; color: #1E40AF; }
+.op-add .step-op-tag    { background: #FFEDD5; color: #C2410C; }
+.op-cut .step-op-tag    { background: #FFE4E6; color: #BE123C; }
+.op-modify .step-op-tag { background: #D1FAE5; color: #065F46; }
 .step-title {
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 800;
   color: var(--graphite);
 }
-.menu-crumb {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: var(--orange-soft);
-  border: 1px solid var(--orange-border);
-  color: var(--orange);
-  font-size: 12px;
-  font-weight: 700;
+.step-subgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+}
+.step-subitem {
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.step-subitem b {
+  color: var(--graphite);
 }
 .step-detail {
   margin-top: 8px;
+  padding: 8px 11px;
+  border-radius: 7px;
+  background: #F8FAFC;
+  border-left: 3px solid var(--border-strong);
   font-size: 13px;
-  line-height: 1.68;
+  line-height: 1.65;
   color: var(--ink-secondary);
   white-space: pre-line;
 }
@@ -913,37 +1133,108 @@ footer.studio-footer {
     <main class="workspace">
 
       <!-- ================================================================ -->
-      <!-- PANE 1: MODELING RECIPE COACH (描述特征 -> 生成基础模型制作步骤) -->
+      <!-- PANE 1: PROGRESSIVE DUAL-BOX MODELING WORKSTATION                -->
       <!-- ================================================================ -->
       <div id="paneRecipe" class="pane active">
-        <div class="card accent-top">
-          <div class="card-hdr">
+
+        <!-- LIVE COMPLETED STEPS TIMELINE BAR -->
+        <div id="liveStepProgressCard" class="timeline-bar">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
             <div>
-              <h2 class="card-title">🧭 基础模型「描述特征 → 生成 SolidWorks 制作步骤」向导</h2>
-              <p class="card-desc">不知道先拉伸还是先抽壳？圆角什么时候倒才不会丢基准边？用大白话描述你想画的零件尺寸与特征，自动规划符合机械制图黄金顺序的详细菜单步骤，支持一键送入本机 SolidWorks 自动生成参数化 3D 模型！</p>
+              <span style="font-size:12px;font-weight:800;color:var(--ink-muted);">📍 当前零件已完成建模工序轨迹</span>
+              <strong id="tlActivePartLabel" style="margin-left:8px;font-size:14px;color:var(--graphite);">正在读取当前零件...</strong>
+              <span id="tlActiveBboxPill" class="badge slate mono" style="margin-left:6px;display:none;"></span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button id="btnTimelineUndo" class="mini" onclick="undoLastFeature()" title="删掉刚刚最后叠加的一步特征，安全回退到上一步">↩ 撤销最后一步</button>
             </div>
           </div>
+          <div id="tlStepsTrack" class="tl-track"></div>
+        </div>
 
-          <div style="font-size:12px;font-weight:700;color:var(--ink-muted);margin-bottom:6px;">① 第 1 步新建基体模板（创建新零件）：</div>
-          <div id="recipePresets" class="preset-row"></div>
+        <!-- TWO DEDICATED STAGE INPUT CARDS: STEP 1 (NEW PART) vs STEP 2..N (APPEND NEXT STEP) -->
+        <div class="stage-grid">
 
-          <div style="font-size:12px;font-weight:700;color:var(--emerald);margin-bottom:6px;">② 在当前已画好的模型上继续叠加第 2 / 3 步特征（点选后点下方绿色按钮直接画在当前零件上）：</div>
-          <div id="incRecipePresets" class="preset-row"></div>
+          <!-- STAGE CARD 1: CREATE NEW BASE PART -->
+          <div id="cardStageBase" class="stage-card stage-base">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <span class="stage-step-pill base">STAGE 01 · 从零新建</span>
+              <span style="font-size:11.5px;color:var(--ink-muted);font-weight:600;">新建 `.SLDPRT` 零件文件（支持基础体或整段连招）</span>
+            </div>
+            <h3 style="margin:0 0 4px;font-size:15.5px;font-weight:800;color:var(--graphite);">① 第 1 步：新建零件主基体（专属输入框）</h3>
+            <p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-muted);line-height:1.5;">先说出主基体的<b>形状 + 毫米尺寸</b>（如：<code>画一块长100宽60厚10的底板</code>、<code>画一个直径40高60的圆柱</code>）。建完第 1 步后，直接在右侧<b>【下一步专属输入框】</b>里一步步加孔槽！</p>
 
-          <textarea id="recipeInput" rows="3" style="width:100%;font-size:13.5px;line-height:1.6;resize:vertical;"
-            placeholder="例如：先输入『画一个半径30的球』新建画出 → 再输入『在当前模型正中间上下打一个直径16的贯穿圆孔』点绿色『在当前模型上继续画这一步』！"></textarea>
+            <div style="font-size:11.5px;font-weight:700;color:var(--ink-secondary);margin-bottom:5px;">点选常用第 1 步基体或完整连招模板：</div>
+            <div id="recipePresets" class="preset-row"></div>
 
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:12px;">
-            <div id="extractedParamPills" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn-orange" onclick="generateRecipe()">🧭 生成分步制作教程</button>
-              <button class="btn-emerald" onclick="appendIncrementalStep()">➕ 在当前模型上继续画这一步</button>
-              <button onclick="undoLastFeature()">↩ 撤销上一步特征</button>
+            <textarea id="basePromptInput" rows="3" style="width:100%;font-size:13.5px;line-height:1.6;resize:vertical;border-color:var(--orange-border);"
+              placeholder="在此输入第 1 步要新建的主基体（例如：画一块长100宽60厚10的底板 / 画一个半径30的球 / 画一个直径50高40的圆柱）..."></textarea>
+
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:11px;">
+              <button class="btn-orange" onclick="buildFromBaseBox()">⚡ 新建零件并画出第 1 步</button>
+              <button onclick="previewBaseRecipe()">🧭 仅查看分步制作教程</button>
+              <button class="mini" onclick="document.getElementById('basePromptInput').value=''; document.getElementById('baseDiagBox').innerHTML=''; document.getElementById('basePromptInput').focus();">清空</button>
+            </div>
+
+            <!-- DEDICATED PINPOINT DIAGNOSTIC & MISSING-PARAM FILLER FOR BOX 1 -->
+            <div id="baseDiagBox"></div>
+          </div>
+
+          <!-- STAGE CARD 2: DEDICATED NEXT-STEP INCREMENTAL INPUT BOX -->
+          <div id="cardStageNext" class="stage-card stage-next">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <span id="nextStagePill" class="stage-step-pill next">STAGE 02 · 继续画第 2 步</span>
+              <span id="lastNextHistoryWrap" style="display:none;font-size:11.5px;">
+                <a href="javascript:void(0)" onclick="restoreLastNextPrompt()" style="color:var(--emerald);font-weight:700;text-decoration:none;">↺ 填入刚才上一步语句</a>
+              </span>
+            </div>
+            <h3 id="nextStageTitle" style="margin:0 0 4px;font-size:15.5px;font-weight:800;color:var(--graphite);">② 下一步（第 2 步）：在当前零件上继续叠加特征（专属输入框）</h3>
+            <p style="margin:0 0 8px;font-size:12.5px;color:var(--ink-muted);line-height:1.5;">不会覆盖原零件！直接在当前打开的模型上<b>打孔、挖槽、长凸台、倒圆角、倒斜角或抽壳</b>。如果漏写了尺寸，下方会直接标出缺哪一项让你填数字一键补上！</p>
+
+            <div style="font-size:11.5px;font-weight:700;color:#065F46;">快捷动作填空（点一下填入句式，改数字即可执行）：</div>
+            <div class="quick-act-bar">
+              <button type="button" class="quick-act-btn" onclick="fillNextQuick('在正中间上下打一个直径16的贯穿圆孔')">🕳️ 打通孔</button>
+              <button type="button" class="quick-act-btn" onclick="fillNextQuick('从顶面正中心往下钻一个直径12深15的盲孔')">🔩 钻盲孔/沉头孔</button>
+              <button type="button" class="quick-act-btn" onclick="fillNextQuick('在顶面中间挖一个总长36槽宽10的贯穿腰型孔')">➖ 挖腰型孔/方槽</button>
+              <button type="button" class="quick-act-btn" onclick="fillNextQuick('在顶面正中间往上长出一个直径24高25的圆柱凸台')">➕ 长圆柱/方台</button>
+              <button type="button" class="quick-act-btn" onclick="fillNextQuick('把外周四个角磨成半径5的圆角')">🟢 倒圆角 (R)</button>
+              <button type="button" class="quick-act-btn" onclick="fillNextQuick('把顶面外边缘倒2mm的45度斜角')">📐 倒斜角 (C)</button>
+              <button type="button" class="quick-act-btn" onclick="fillNextQuick('把顶面掀开抽壳掏空，保留壁厚2.5mm')">📦 抽壳掏空</button>
+              <button type="button" class="quick-act-btn" onclick="fillNextQuick('把当前模型的下半部分切掉做成平底')">🔪 切平/加强筋</button>
+            </div>
+            <div id="incRecipePresets" class="preset-row" style="margin-bottom:8px;"></div>
+
+            <textarea id="nextStepInput" rows="3" style="width:100%;font-size:13.5px;line-height:1.6;resize:vertical;border-color:var(--emerald-border);background:#FFFFFF;"
+              placeholder="专门在这里输入下一步要叠加的特征！例如：在正中间打一个直径16的通孔 / 四个角磨成半径5的圆角 / 顶面往上长一个直径24高20的圆柱..."></textarea>
+
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:11px;">
+              <button id="btnExecNextStep" class="btn-emerald" onclick="appendIncrementalStep()">➕ 执行第 2 步：画到当前零件上</button>
+              <button onclick="previewNextStepRecipe()">🧭 仅看这一步手动怎么画</button>
+              <button onclick="undoLastFeature()">↩ 撤销上一步</button>
+            </div>
+
+            <!-- DEDICATED PINPOINT DIAGNOSTIC & MISSING-PARAM FILLER FOR BOX 2 -->
+            <div id="nextDiagBox"></div>
+          </div>
+
+        </div>
+
+        <!-- CLEAR, COLOR-CODED STEP-BY-STEP MANUAL TUTORIAL & PARAMETRIC TWEAKER -->
+        <div class="card">
+          <div class="card-hdr" style="margin-bottom:10px;">
+            <div>
+              <h2 class="card-title">📋 分步操作拆解卡片（与 SolidWorks 左侧特征树工序 1:1 对应）</h2>
+              <p id="recipePrepBanner" class="card-desc" style="margin-top:3px;">起手准备：确认右下角状态栏单位为 MMGS（毫米），草图中心锁在坐标原点。不同颜色代表【主基体 / 加材料 / 减材料 / 边面修饰】，点击任意步骤卡片可高亮跟练。</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div id="extractedParamPills" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              <div id="manualStepperControls" style="display:flex;gap:6px;align-items:center;"></div>
             </div>
           </div>
 
           <div id="recipeWarningsBox"></div>
           <div id="recipeStepsBox" class="step-list"></div>
+          <div id="recipeFinishBanner" style="margin-top:12px;font-size:12.5px;color:var(--ink-muted);"></div>
           <div id="recipeBuilderBox"></div>
         </div>
       </div>
@@ -1342,11 +1633,21 @@ function populateVersionSelector(inst, preferred) {
   sel.innerHTML = opts.map(([val, lbl]) => `<option value="${esc(val)}" ${val===preferred?'selected':''}>${esc(lbl)}</option>`).join('');
 }
 
-/* ==================== BEGINNER COACH & FINDER ==================== */
+/* ==================== BEGINNER COACH & PROGRESSIVE DUAL-INPUT WORKSTATION ==================== */
+let focusedStepIdx = 0;
+let doneStepSet = new Set();
+let lastExecutedNextPrompt = '';
+
+const SIMPLE_BASE_STARTERS = [
+  { label: '简单底板 (100×60×10)', prompt: '画一块长100宽60厚10的底板' },
+  { label: '实心圆柱 (Ø40×高60)', prompt: '画一个直径40高60的圆柱' },
+  { label: '基础圆球 (R30)', prompt: '画一个半径30的球' },
+];
+
 function initCoachPanels(coach) {
-  // Recipe templates
   const pBox = document.getElementById('recipePresets');
-  const tpls = coach.templates || [];
+  const tpls = [...SIMPLE_BASE_STARTERS, ...(coach.templates || []).filter(t => t.id !== 'sphere_demo')];
+  coach._mergedBaseTemplates = tpls;
   pBox.innerHTML = tpls.map((t, idx) =>
     `<span class="preset-chip ${idx===0?'active':''}" onclick="selectRecipeTemplate(${idx}, this, false)">${esc(t.label)}</span>`
   ).join('');
@@ -1355,15 +1656,12 @@ function initCoachPanels(coach) {
   const incTpls = coach.incremental_templates || [];
   if (incBox) {
     incBox.innerHTML = incTpls.map((t, idx) =>
-      `<span class="preset-chip" style="border-color:var(--emerald-border);color:var(--emerald);background:var(--emerald-soft);" onclick="selectRecipeTemplate(${idx}, this, true)">➕ ${esc(t.label.replace('第2步示例：',''))}</span>`
+      `<span class="preset-chip" style="border-color:var(--emerald-border);color:var(--emerald);background:#FFFFFF;" onclick="selectRecipeTemplate(${idx}, this, true)">示例：${esc(t.label.replace('第2步示例：',''))}</span>`
     ).join('');
   }
-  if (tpls.length) {
-    document.getElementById('recipeInput').value = tpls[0].prompt;
-  }
-  if (coach.default_recipe) {
-    renderRecipeResult(coach.default_recipe);
-  }
+
+  document.getElementById('basePromptInput').value = SIMPLE_BASE_STARTERS[0].prompt;
+  previewBaseRecipe(true);
 
   // Feature categories & initial catalog
   renderFeatureCategoryPills(coach.feature_categories || ['全部']);
@@ -1404,45 +1702,285 @@ function initCoachPanels(coach) {
   `).join('');
 }
 
-let currentIsIncremental = false;
-
 function selectRecipeTemplate(idx, chipEl, isInc=false) {
-  document.querySelectorAll('#recipePresets .preset-chip, #incRecipePresets .preset-chip').forEach(el => el.classList.remove('active'));
-  if (chipEl) chipEl.classList.add('active');
-  currentIsIncremental = isInc;
-  const list = isInc ? (coachData?.incremental_templates || []) : (coachData?.templates || []);
-  const tpl = list[idx];
-  if (!tpl) return;
-  document.getElementById('recipeInput').value = tpl.prompt;
-  generateRecipe(isInc);
+  if (isInc) {
+    document.querySelectorAll('#incRecipePresets .preset-chip').forEach(el => el.classList.remove('active'));
+    if (chipEl) chipEl.classList.add('active');
+    const tpl = (coachData?.incremental_templates || [])[idx];
+    if (!tpl) return;
+    document.getElementById('nextStepInput').value = tpl.prompt;
+    document.getElementById('nextDiagBox').innerHTML = '';
+    previewNextStepRecipe();
+  } else {
+    document.querySelectorAll('#recipePresets .preset-chip').forEach(el => el.classList.remove('active'));
+    if (chipEl) chipEl.classList.add('active');
+    const list = coachData?._mergedBaseTemplates || coachData?.templates || [];
+    const tpl = list[idx];
+    if (!tpl) return;
+    document.getElementById('basePromptInput').value = tpl.prompt;
+    document.getElementById('baseDiagBox').innerHTML = '';
+    previewBaseRecipe();
+  }
 }
 
-async function generateRecipe(forceInc=null) {
-  const description = document.getElementById('recipeInput').value.trim();
-  if (!description) return toast('请先输入零件特征描述', true);
-  const incremental = Boolean(forceInc);
+function fillNextQuick(sampleText) {
+  const inp = document.getElementById('nextStepInput');
+  inp.value = sampleText;
+  document.getElementById('nextDiagBox').innerHTML = '';
+  inp.focus();
+  previewNextStepRecipe(true);
+}
+
+function restoreLastNextPrompt() {
+  if (!lastExecutedNextPrompt) return;
+  const inp = document.getElementById('nextStepInput');
+  inp.value = lastExecutedNextPrompt;
+  inp.focus();
+}
+
+function renderActiveStepTimeline() {
+  const comps = curReport?.components || [];
+  const lbl = document.getElementById('tlActivePartLabel');
+  const bboxPill = document.getElementById('tlActiveBboxPill');
+  const track = document.getElementById('tlStepsTrack');
+  const nextPill = document.getElementById('nextStagePill');
+  const nextTitle = document.getElementById('nextStageTitle');
+  const btnExec = document.getElementById('btnExecNextStep');
+  const btnUndo = document.getElementById('btnTimelineUndo');
+
+  if (!comps.length) {
+    lbl.textContent = '当前 SolidWorks 尚未打开任何零件';
+    bboxPill.style.display = 'none';
+    btnUndo.disabled = true;
+    track.innerHTML = `<span style="font-size:12.5px;color:var(--amber);font-weight:700;">👉 请先在下方左侧【① 第 1 步：新建零件主基体】创建第一个基体零件，然后再用右侧【② 下一步】一步步叠加特征！</span>`;
+    nextPill.textContent = 'STAGE 02 · 继续画第 2 步';
+    nextTitle.textContent = '② 下一步（第 2 步）：在当前零件上继续叠加特征（专属输入框）';
+    btnExec.textContent = '➕ 执行第 2 步：画到当前零件上';
+    return;
+  }
+
+  const activeComp = comps[0];
+  const solidFeats = (currentTreeData?.features || []).filter(f => !f.is_orphan_sketch);
+  const completedCount = solidFeats.length;
+  const nextNum = completedCount + 1;
+
+  lbl.textContent = activeComp.file_name || curReport.doc_title || '当前激活零件';
+  if (activeComp.print_estimate?.bbox_str) {
+    bboxPill.textContent = `当前包络: ${activeComp.print_estimate.bbox_str} mm`;
+    bboxPill.style.display = '';
+  } else {
+    bboxPill.style.display = 'none';
+  }
+  btnUndo.disabled = completedCount <= 0;
+
+  const nodesHtml = solidFeats.map((f, idx) => `
+    <span class="tl-node" onclick="locateInSw(${JSON.stringify(currentTreeData?.file_path || activeComp.file_path)}, ${JSON.stringify(f.name)})" title="点击在 SolidWorks 中高亮定位该步骤特征">
+      <span class="tl-idx">第${idx + 1}步 ✓</span>
+      <span>${esc(f.name)}</span>
+    </span>
+    <span class="tl-arrow">→</span>
+  `).join('');
+
+  track.innerHTML = nodesHtml + `
+    <span class="tl-node next-target" onclick="document.getElementById('nextStepInput').focus()">
+      👉 待输入：<b>第 ${nextNum} 步</b>（在下方绿色框输入）
+    </span>
+  `;
+
+  nextPill.textContent = `STAGE 02 · 当前准备画第 ${nextNum} 步`;
+  nextTitle.textContent = `② 下一步（第 ${nextNum} 步）：在「${activeComp.file_name}」上继续叠加特征`;
+  btnExec.textContent = `➕ 执行第 ${nextNum} 步：画到当前零件上`;
+}
+
+function renderDiagAlert(targetBoxId, diag, stage) {
+  const box = document.getElementById(targetBoxId);
+  if (!box) return;
+  if (!diag || diag.ok) {
+    box.innerHTML = '';
+    return;
+  }
+
+  const missing = diag.missing_fields || [];
+  let fillHtml = '';
+  if (missing.length > 0) {
+    const inputsHtml = missing.map((m, i) => `
+      <div class="diag-fill-field">
+        <label>补填 ${esc(m.label)}</label>
+        <input id="${targetBoxId}_miss_${i}" type="${m.default === '' ? 'text' : 'number'}" step="0.5"
+          data-tpl="${esc(m.patch_template || '')}"
+          value="${esc(m.default)}"
+          placeholder="${esc(m.default === '' ? '如：长120宽44厚10' : '')}">
+      </div>
+    `).join('');
+    const btnLbl = stage === 'base' ? '⚡ 补上尺寸并立即新建零件' : '⚡ 补上尺寸并立即画到零件上';
+    fillHtml = `
+      <div class="diag-fill-box">
+        ${inputsHtml}
+        <button type="button" class="${stage === 'base' ? 'btn-orange' : 'btn-emerald'}"
+          onclick="applyMissingPatchAndRun('${targetBoxId}', '${stage}', ${missing.length})">${btnLbl}</button>
+      </div>
+    `;
+  }
+
+  let redirectHtml = '';
+  if (diag.redirect_stage === 'incremental') {
+    redirectHtml = `
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-emerald mini" onclick="moveBaseTextToNextAndRun()">👉 一键移到右侧【下一步叠加框】并画在当前零件上</button>
+      </div>`;
+  } else if (diag.redirect_stage === 'base') {
+    redirectHtml = `
+      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-orange mini" onclick="moveNextTextToBaseAndRun()">👉 一键移到左侧【第 1 步新建框】创建新零件</button>
+      </div>`;
+  }
+
+  const exs = diag.quick_examples || [];
+  const exHtml = exs.length ? `
+    <div style="margin-top:9px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <span style="font-size:11.5px;font-weight:700;color:var(--ink-muted);">💡 完整写法参考（点击直接填入）：</span>
+      ${exs.map(ex => `<span class="preset-chip" style="background:#FFFFFF;" onclick="fillExampleIntoStage('${stage}', ${JSON.stringify(ex).replace(/"/g,'&quot;')})">${esc(ex)}</span>`).join('')}
+    </div>
+  ` : '';
+
+  box.innerHTML = `
+    <div class="diag-alert ${esc(diag.status || '')}">
+      <div class="diag-title">⚠️ ${esc(diag.error_title || '描述还需要补充信息')}</div>
+      ${diag.recognized_summary ? `<div class="diag-row"><b>✅ 已听懂的部分：</b>${esc(diag.recognized_summary)}</div>` : ''}
+      ${diag.error_detail ? `<div class="diag-row"><b>❌ 具体错在哪：</b>${esc(diag.error_detail)}</div>` : ''}
+      ${diag.how_to_fix ? `<div class="diag-row"><b>🛠️ 怎么改：</b>${esc(diag.how_to_fix)}</div>` : ''}
+      ${fillHtml}
+      ${redirectHtml}
+      ${exHtml}
+    </div>
+  `;
+}
+
+function fillExampleIntoStage(stage, text) {
+  const inp = document.getElementById(stage === 'base' ? 'basePromptInput' : 'nextStepInput');
+  inp.value = text;
+  document.getElementById(stage === 'base' ? 'baseDiagBox' : 'nextDiagBox').innerHTML = '';
+  inp.focus();
+  if (stage === 'base') previewBaseRecipe();
+  else previewNextStepRecipe();
+}
+
+function applyMissingPatchAndRun(targetBoxId, stage, count) {
+  const inp = document.getElementById(stage === 'base' ? 'basePromptInput' : 'nextStepInput');
+  let patched = inp.value.trim().replace(/[。；;，,\s]+$/, '');
+  for (let i = 0; i < count; i++) {
+    const el = document.getElementById(`${targetBoxId}_miss_${i}`);
+    if (!el) continue;
+    const val = el.value.trim();
+    const tpl = el.getAttribute('data-tpl') || '';
+    if (!val && tpl.includes('{val}')) {
+      el.focus();
+      return toast('请先填好缺失的毫米数值', true);
+    }
+    if (tpl.includes('{val}')) {
+      patched += tpl.replace('{val}', val);
+    } else if (val) {
+      patched += '，' + val;
+    } else if (tpl) {
+      patched += tpl;
+    }
+  }
+  inp.value = patched;
+  if (stage === 'base') buildFromBaseBox();
+  else appendIncrementalStep();
+}
+
+function moveBaseTextToNextAndRun() {
+  const txt = document.getElementById('basePromptInput').value.trim();
+  if (!txt) return;
+  document.getElementById('nextStepInput').value = txt;
+  document.getElementById('baseDiagBox').innerHTML = '';
+  appendIncrementalStep();
+}
+
+function moveNextTextToBaseAndRun() {
+  const txt = document.getElementById('nextStepInput').value.trim();
+  if (!txt) return;
+  document.getElementById('basePromptInput').value = txt;
+  document.getElementById('nextDiagBox').innerHTML = '';
+  buildFromBaseBox();
+}
+
+async function previewBaseRecipe(silent=false) {
+  const description = document.getElementById('basePromptInput').value.trim();
   const r = await fetch('/api/recipe', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ description, incremental })
+    body: JSON.stringify({ description, incremental: false })
   }).then(x => x.json());
-  if (!r.ok) return toast(r.error || '生成步骤失败', true);
+  if (!r.ok) return !silent && toast(r.error || '生成步骤失败', true);
+  const diag = r.recipe?.diagnosis;
+  renderDiagAlert('baseDiagBox', diag, 'base');
   renderRecipeResult(r.recipe);
 }
 
-async function appendIncrementalStep() {
-  const description = document.getElementById('recipeInput').value.trim();
-  if (!description) return toast('请先输入要在当前模型上叠加的下一步描述', true);
-  toast('正在当前模型基础上继续叠加新特征...');
-  const r = await fetch('/api/append_feature', {
+async function previewNextStepRecipe(silent=false) {
+  const description = document.getElementById('nextStepInput').value.trim();
+  const r = await fetch('/api/recipe', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ description, target: curMode === 'live' ? 'live' : 'demo' })
+    body: JSON.stringify({ description, incremental: true })
   }).then(x => x.json());
-  if (!r.ok) return toast(r.error || '叠加特征失败', true);
+  if (!r.ok) return !silent && toast(r.error || '生成步骤失败', true);
+  const diag = r.recipe?.diagnosis;
+  if (!silent || (diag && !diag.ok)) {
+    renderDiagAlert('nextDiagBox', diag, 'incremental');
+  }
+  renderRecipeResult(r.recipe);
+}
+
+async function buildFromBaseBox() {
+  const description = document.getElementById('basePromptInput').value.trim();
+  const target = curMode === 'live' ? 'live' : 'demo';
+  const r = await fetch('/api/build_recipe_part', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ description, target })
+  }).then(x => x.json());
+  if (!r.ok) {
+    if (r.recipe) renderRecipeResult(r.recipe);
+    renderDiagAlert('baseDiagBox', r.diagnosis || { ok: false, error_title: '新建零件未成功', error_detail: r.error }, 'base');
+    return toast(r.diagnosis?.error_title || r.error || '请先按提示补充缺失尺寸', true);
+  }
+  document.getElementById('baseDiagBox').innerHTML = '';
   if (r.recipe) renderRecipeResult(r.recipe);
   toast(r.message);
   await refreshAll();
+  // Highlight Card 2 ("下一步") so user immediately sees where to type Step 2!
+  const c2 = document.getElementById('cardStageNext');
+  if (c2) {
+    c2.classList.add('pulse-focus');
+    setTimeout(() => c2.classList.remove('pulse-focus'), 2600);
+  }
+}
+
+async function appendIncrementalStep() {
+  const inp = document.getElementById('nextStepInput');
+  const description = inp.value.trim();
+  const target = curMode === 'live' ? 'live' : 'demo';
+  const r = await fetch('/api/append_feature', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ description, target })
+  }).then(x => x.json());
+  if (!r.ok) {
+    if (r.recipe) renderRecipeResult(r.recipe);
+    renderDiagAlert('nextDiagBox', r.diagnosis || { ok: false, error_title: '叠加这一步失败', error_detail: r.error }, 'incremental');
+    return toast(r.diagnosis?.error_title || r.error || '这一步未能生成，请看输入框下方具体原因', true);
+  }
+  document.getElementById('nextDiagBox').innerHTML = '';
+  lastExecutedNextPrompt = description;
+  document.getElementById('lastNextHistoryWrap').style.display = '';
+  inp.value = '';
+  if (r.recipe) renderRecipeResult(r.recipe);
+  toast(r.message);
+  await refreshAll();
+  inp.focus();
 }
 
 async function undoLastFeature() {
@@ -1490,42 +2028,108 @@ const BUILDER_PARAM_LABELS = {
   chamfer: '倒角 C (mm)',
 };
 
+function focusTutorialStep(idx, markPrevDone=false) {
+  const steps = activeRecipe?.steps || [];
+  if (!steps.length) return;
+  if (markPrevDone && focusedStepIdx >= 0 && focusedStepIdx < steps.length) {
+    doneStepSet.add(focusedStepIdx);
+  }
+  focusedStepIdx = Math.max(0, Math.min(steps.length - 1, idx));
+  doneStepSet.delete(focusedStepIdx);
+  paintTutorialStepCards();
+}
+
+function toggleStepDone(idx, ev) {
+  if (ev) ev.stopPropagation();
+  if (doneStepSet.has(idx)) {
+    doneStepSet.delete(idx);
+  } else {
+    doneStepSet.add(idx);
+    const steps = activeRecipe?.steps || [];
+    if (idx === focusedStepIdx && idx + 1 < steps.length) {
+      focusedStepIdx = idx + 1;
+    }
+  }
+  paintTutorialStepCards();
+}
+
+function paintTutorialStepCards() {
+  const rec = activeRecipe;
+  if (!rec) return;
+  const steps = rec.steps || [];
+  const ctrlBox = document.getElementById('manualStepperControls');
+  if (steps.length > 1) {
+    ctrlBox.innerHTML = `
+      <span class="badge demo mono">跟练进度：第 ${focusedStepIdx + 1} / ${steps.length} 步</span>
+      <button type="button" class="mini" ${focusedStepIdx<=0?'disabled':''} onclick="focusTutorialStep(${focusedStepIdx - 1}, false)">← 上一步</button>
+      <button type="button" class="mini btn-orange" ${focusedStepIdx>=steps.length-1 && doneStepSet.has(focusedStepIdx)?'disabled':''} onclick="focusTutorialStep(${Math.min(steps.length - 1, focusedStepIdx + 1)}, true)">✓ 完成此步，下一步 →</button>
+    `;
+  } else {
+    ctrlBox.innerHTML = steps.length === 1 ? `<span class="badge ok">共 1 步独立特征</span>` : '';
+  }
+
+  document.getElementById('recipeStepsBox').innerHTML = steps.map((s, idx) => {
+    const opType = s.op_type || 'add';
+    const isFocused = (idx === focusedStepIdx);
+    const isDone = doneStepSet.has(idx);
+    return `
+      <div class="step-card op-${esc(opType)} ${isFocused ? 'focused-step' : ''} ${isDone ? 'done-step' : ''}" onclick="focusTutorialStep(${idx}, false)">
+        <div class="step-num">
+          <span style="font-size:10px;opacity:0.85;">STEP</span>
+          <span style="font-size:17px;">${isDone ? '✓' : String(s.step).padStart(2, '0')}</span>
+        </div>
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div class="step-hdr">
+              <span class="step-op-tag">${esc(s.op_badge || s.phase)}</span>
+              <span class="step-title">第 ${s.step} 步：${esc(s.title)}</span>
+            </div>
+            <button type="button" class="mini ${isDone ? 'btn-emerald' : ''}" onclick="toggleStepDone(${idx}, event)">
+              ${isDone ? '✓ 已画完' : '○ 标记画完'}
+            </button>
+          </div>
+          <div class="step-subgrid">
+            <div class="step-subitem"><b>① 在哪画 / 选什么：</b>${esc(s.target_where || '目标基准面/表面')}</div>
+            <div class="step-subitem"><b>② 菜单路径：</b>${esc(s.menu)}</div>
+            <div class="step-subitem"><b>③ 核心要点：</b><span class="kbd">${esc(s.shortcut)}</span></div>
+          </div>
+          <div class="step-detail"><b>详细操作：</b>${esc(s.detail)}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
 function renderRecipeResult(rec) {
   activeRecipe = rec;
+  focusedStepIdx = 0;
+  doneStepSet = new Set();
+
   const ep = rec.extracted_params || null;
   document.getElementById('extractedParamPills').innerHTML = ep ? [
-    ['识别包络', `${ep.length_mm} × ${ep.width_mm} × ${ep.height_mm} mm`],
+    ['主基体包络', `${ep.length_mm} × ${ep.width_mm} × ${ep.height_mm} mm`],
     ['特征厚度', `${ep.thickness_mm} mm`],
-    ['紧固孔规格', `${ep.screw_m} × ${ep.hole_count}处`],
   ].map(([k, v]) => `<span class="badge slate mono">${esc(k)}: ${esc(v)}</span>`).join('')
-  : `<span class="badge live">➕ 连续叠加模式：直接在当前激活模型上追加此工序</span>`;
+  : (rec.is_incremental ? `<span class="badge live">➕ 单步叠加教程预览</span>` : '');
+
+  if (rec.prep_tip) {
+    document.getElementById('recipePrepBanner').textContent = '🛡️ ' + rec.prep_tip;
+  }
+  document.getElementById('recipeFinishBanner').textContent = rec.finish_tip ? ('✅ ' + rec.finish_tip) : '';
 
   const warns = rec.order_tips || [];
   document.getElementById('recipeWarningsBox').innerHTML = warns.length
-    ? `<div class="order-banner"><b>🛡️ 建模防翻车顺序校验已生效：</b><br>${warns.map(w => '• ' + esc(w)).join('<br>')}</div>`
+    ? `<div class="order-banner"><b>🛡️ 建模顺序与工序说明：</b><br>${warns.map(w => '• ' + esc(w)).join('<br>')}</div>`
     : '';
 
-  document.getElementById('recipeStepsBox').innerHTML = (rec.steps || []).map(s => `
-    <div class="step-card">
-      <div class="step-num">${String(s.step).padStart(2, '0')}</div>
-      <div>
-        <div class="step-hdr">
-          <span class="badge slate">${esc(s.phase)}</span>
-          <span class="step-title">${esc(s.title)}</span>
-          <span class="kbd">${esc(s.shortcut)}</span>
-        </div>
-        <div class="menu-crumb">📍 菜单位置：${esc(s.menu)}</div>
-        <div class="step-detail">${esc(s.detail)}</div>
-      </div>
-    </div>
-  `).join('');
+  paintTutorialStepCards();
 
-  // Render Parametric Live Builder panel if supported
+  // Render Parametric Live Builder fine-tuner if supported (only when base solid is valid)
   const bBox = document.getElementById('recipeBuilderBox');
-  if (rec.live_builder) {
+  if (rec.live_builder && rec.live_builder.kind !== '__append_only__') {
     activeBuilderParams = { ...rec.live_builder };
     const fieldsHtml = Object.entries(activeBuilderParams)
-      .filter(([k]) => k !== 'kind' && BUILDER_PARAM_LABELS[k])
+      .filter(([k]) => k !== 'kind' && k !== 'follow_up_ops' && BUILDER_PARAM_LABELS[k])
       .map(([k, v]) => `
         <div class="param-field">
           <label>${esc(BUILDER_PARAM_LABELS[k])}</label>
@@ -1537,14 +2141,14 @@ function renderRecipeResult(rec) {
       <div class="builder-box">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
           <div>
-            <strong style="font-size:14px;color:var(--graphite);">⚡ 参数化三维自动建模引擎（可微调下方毫米参数后直接生成）</strong>
-            <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">不仅给步骤，还能直接帮你在本机 SolidWorks 中画出带规范中文特征树（01_基体 / 02_特征 / 03_孔系）的真实三维零件！</div>
+            <strong style="font-size:14px;color:var(--graphite);">⚙️ 参数化尺寸微调面板（可直接修改毫米数值后生成新零件）</strong>
+            <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">生成后自动规范命名特征树（01_主基体 / 02_特征...），接着即可在上方右侧【下一步专属输入框】继续叠加新特征。</div>
           </div>
         </div>
         <div class="param-grid">${fieldsHtml}</div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
-          <button class="btn-orange" onclick="buildRecipePart('live')">⚡ 在本机 SolidWorks 中自动生成此 3D 零件</button>
-          <button class="btn-dark" onclick="buildRecipePart('demo')">🧪 放入当前离线工作区（体验海报与 BOM）</button>
+          <button class="btn-orange" onclick="buildRecipePart('live')">⚡ 按以上微调参数在 SolidWorks 中新建零件</button>
+          <button class="btn-dark" onclick="buildRecipePart('demo')">🧪 放入离线仿真工作区</button>
         </div>
       </div>
     `;
@@ -1555,20 +2159,20 @@ function renderRecipeResult(rec) {
 }
 
 async function buildRecipePart(target) {
-  const curDesc = document.getElementById('recipeInput').value.trim();
-  if (curDesc && (!activeRecipe || curDesc !== activeRecipe.input_description)) {
-    await generateRecipe();
-  }
-  if (!activeBuilderParams) return toast('该描述暂不支持自动生成，请按步骤绘制', true);
+  if (!activeBuilderParams) return buildFromBaseBox();
   if (target === 'live') {
-    toast('正在连接 SolidWorks 并按参数自动绘制三维模型，请稍候...');
+    toast('正在连接 SolidWorks 并按微调参数绘制三维模型...');
   }
   const r = await fetch('/api/build_recipe_part', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ builder: activeBuilderParams, target })
   }).then(x => x.json());
-  if (!r.ok) return toast(r.error || '自动建模失败', true);
+  if (!r.ok) {
+    renderDiagAlert('baseDiagBox', r.diagnosis || { ok: false, error_title: '自动建模失败', error_detail: r.error }, 'base');
+    return toast(r.error || '自动建模失败', true);
+  }
+  document.getElementById('baseDiagBox').innerHTML = '';
   toast(r.message);
   await refreshAll();
 }
@@ -1655,6 +2259,7 @@ async function refreshAll() {
   renderPosterAndMaterialPanels();
   renderBomTable();
   await loadFeatureTree(true);
+  renderActiveStepTimeline();
   if (document.getElementById('paneExport').classList.contains('active')) refreshExportPreview();
 }
 
@@ -1676,6 +2281,7 @@ function populatePartSelectors() {
 async function loadFeatureTree(silentBadgeOnly=false) {
   const comps = curReport?.components || [];
   if (!comps.length) {
+    currentTreeData = null;
     document.getElementById('badgeTreeCnt').textContent = '0';
     document.getElementById('treeTableBody').innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:24px;">当前工作区暂无零件</td></tr>`;
     return;

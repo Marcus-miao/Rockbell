@@ -328,8 +328,8 @@ namespace Rockbell.SwAddin
     }
 
     [ComVisible(true)]
-    [Guid("09D4F312-91F0-4E77-8C13-53F290C11D55")]
-    [ProgId("Rockbell.TaskpaneUI4")]
+    [Guid("1AE5F312-91F0-4E77-8C13-53F290C11E66")]
+    [ProgId("Rockbell.TaskpaneUI5")]
     public class RockbellTaskpaneUI : UserControl
     {
         private static readonly Color BgCanvas = Color.FromArgb(243, 244, 246);
@@ -338,7 +338,10 @@ namespace Rockbell.SwAddin
         private static readonly Color Orange = Color.FromArgb(234, 88, 12);
         private static readonly Color OrangeSoft = Color.FromArgb(255, 247, 237);
         private static readonly Color Emerald = Color.FromArgb(5, 150, 105);
+        private static readonly Color EmeraldSoft = Color.FromArgb(236, 253, 245);
+        private static readonly Color RoyalBlue = Color.FromArgb(29, 78, 216);
         private static readonly Color Crimson = Color.FromArgb(220, 38, 38);
+        private static readonly Color CrimsonSoft = Color.FromArgb(254, 242, 242);
         private static readonly Color Amber = Color.FromArgb(217, 119, 6);
         private static readonly Color Muted = Color.FromArgb(100, 116, 139);
 
@@ -352,14 +355,21 @@ namespace Rockbell.SwAddin
         private Label _lblScoreBadge;
         private Label _lblStatusLine;
 
-        // Tab 1: Recipe Coach & Incremental Multi-Step Modeler
-        private ComboBox _cboPresets;
-        private TextBox _txtRecipePrompt;
-        private RichTextBox _rtbRecipeSteps;
+        // Tab 1: Dual-Input Progressive Modeler (Box 1: New Base | Timeline | Box 2: Next Step | Pinpoint Diag)
+        private ComboBox _cboBasePresets;
+        private TextBox _txtBasePrompt;
         private Button _btnBuildLive;
+        private Label _lblStepTimeline;
+        private Label _lblNextStageHdr;
+        private ComboBox _cboNextPresets;
+        private TextBox _txtNextPrompt;
+        private Button _btnAppendNext;
+        private Panel _pnlDiagCard;
+        private RichTextBox _rtbRecipeSteps;
         private ArrayList _templatesList = new ArrayList();
         private ArrayList _incTemplatesList = new ArrayList();
         private Dictionary<string, object> _currentBuilderCfg;
+        private bool _suppressPresetEvents;
 
         // Tab 2: Feature Finder & Hole Chart
         private TextBox _txtFeatSearch;
@@ -555,83 +565,185 @@ namespace Rockbell.SwAddin
         private void BuildRecipeTab(TabPage page)
         {
             page.BackColor = BgCanvas;
-            page.Padding = new Padding(6);
+            page.Padding = new Padding(5);
 
-            Panel topBox = new Panel();
-            topBox.Dock = DockStyle.Top;
-            topBox.Height = 198;
-            topBox.BackColor = BgCard;
-            topBox.Padding = new Padding(8, 6, 8, 6);
+            // ---------------- STAGE 1 CARD: NEW BASE PART ----------------
+            Panel boxBase = new Panel();
+            boxBase.Dock = DockStyle.Top;
+            boxBase.Height = 128;
+            boxBase.BackColor = BgCard;
+            boxBase.Padding = new Padding(6, 5, 6, 5);
 
-            Label l1 = new Label();
-            l1.Text = "选第1步基体或第2步叠加模板（或自由输入）：";
-            l1.ForeColor = Muted;
-            l1.Font = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold);
-            l1.Dock = DockStyle.Top;
-            l1.Height = 18;
+            Panel baseStripe = new Panel();
+            baseStripe.Dock = DockStyle.Left;
+            baseStripe.Width = 4;
+            baseStripe.BackColor = Orange;
 
-            _cboPresets = new ComboBox();
-            _cboPresets.Dock = DockStyle.Top;
-            _cboPresets.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cboPresets.Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Regular);
-            _cboPresets.SelectedIndexChanged += OnPresetSelected;
+            Panel baseInner = new Panel();
+            baseInner.Dock = DockStyle.Fill;
+            baseInner.Padding = new Padding(5, 0, 0, 0);
 
-            Panel sp1 = new Panel();
-            sp1.Dock = DockStyle.Top;
-            sp1.Height = 5;
+            Label lblB1 = new Label();
+            lblB1.Text = "① 第 1 步：新建零件主基体（专属输入框）";
+            lblB1.ForeColor = Orange;
+            lblB1.Font = new Font("Microsoft YaHei UI", 8.3F, FontStyle.Bold);
+            lblB1.Dock = DockStyle.Top;
+            lblB1.Height = 17;
 
-            _txtRecipePrompt = new TextBox();
-            _txtRecipePrompt.Dock = DockStyle.Top;
-            _txtRecipePrompt.Multiline = true;
-            _txtRecipePrompt.Height = 62;
-            _txtRecipePrompt.ScrollBars = ScrollBars.Vertical;
-            _txtRecipePrompt.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
-            _txtRecipePrompt.Text = "在当前模型正中间上下打一个直径16的贯穿圆孔";
+            _cboBasePresets = new ComboBox();
+            _cboBasePresets.Dock = DockStyle.Top;
+            _cboBasePresets.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cboBasePresets.Font = new Font("Microsoft YaHei UI", 8.2F, FontStyle.Regular);
+            _cboBasePresets.SelectedIndexChanged += OnBasePresetSelected;
 
-            TableLayoutPanel btnGrid = new TableLayoutPanel();
-            btnGrid.Dock = DockStyle.Bottom;
-            btnGrid.Height = 66;
-            btnGrid.ColumnCount = 2;
-            btnGrid.RowCount = 2;
-            btnGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            btnGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            btnGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
-            btnGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+            Panel spB = new Panel();
+            spB.Dock = DockStyle.Top;
+            spB.Height = 3;
 
-            Button btnGen = MakeBtn("▶ 生成步骤", Orange, Color.White, 28);
-            btnGen.Dock = DockStyle.Fill;
-            btnGen.Margin = new Padding(0, 2, 3, 2);
-            btnGen.Click += delegate { RequestRecipeSteps(false); };
+            _txtBasePrompt = new TextBox();
+            _txtBasePrompt.Dock = DockStyle.Top;
+            _txtBasePrompt.Multiline = true;
+            _txtBasePrompt.Height = 42;
+            _txtBasePrompt.ScrollBars = ScrollBars.Vertical;
+            _txtBasePrompt.Font = new Font("Microsoft YaHei UI", 8.6F, FontStyle.Regular);
+            _txtBasePrompt.Text = "画一块长100宽60厚10的底板";
 
-            _btnBuildLive = MakeBtn("⚡ 新建画出", Graphite, Color.White, 28);
+            TableLayoutPanel baseBtns = new TableLayoutPanel();
+            baseBtns.Dock = DockStyle.Bottom;
+            baseBtns.Height = 28;
+            baseBtns.ColumnCount = 2;
+            baseBtns.RowCount = 1;
+            baseBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58F));
+            baseBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42F));
+
+            _btnBuildLive = MakeBtn("⚡ 新建第1步", Orange, Color.White, 25);
             _btnBuildLive.Dock = DockStyle.Fill;
-            _btnBuildLive.Margin = new Padding(3, 2, 0, 2);
+            _btnBuildLive.Margin = new Padding(0, 1, 2, 1);
             _btnBuildLive.Click += delegate { BuildParametricInSw(); };
 
-            Button btnAppend = MakeBtn("+ 叠加此步", Emerald, Color.White, 28);
-            btnAppend.Dock = DockStyle.Fill;
-            btnAppend.Margin = new Padding(0, 2, 3, 1);
-            btnAppend.Click += delegate { AppendStepInSw(); };
+            Button btnBaseSteps = MakeBtn("▶ 看制作步骤", Color.White, Graphite, 25);
+            btnBaseSteps.Dock = DockStyle.Fill;
+            btnBaseSteps.Margin = new Padding(2, 1, 0, 1);
+            btnBaseSteps.Click += delegate { RequestRecipeSteps(false); };
 
-            Button btnUndo = MakeBtn("↩ 撤销上步", Color.White, Graphite, 28);
+            baseBtns.Controls.Add(_btnBuildLive, 0, 0);
+            baseBtns.Controls.Add(btnBaseSteps, 1, 0);
+
+            baseInner.Controls.Add(baseBtns);
+            baseInner.Controls.Add(_txtBasePrompt);
+            baseInner.Controls.Add(spB);
+            baseInner.Controls.Add(_cboBasePresets);
+            baseInner.Controls.Add(lblB1);
+
+            boxBase.Controls.Add(baseInner);
+            boxBase.Controls.Add(baseStripe);
+
+            // ---------------- LIVE ACTIVE PART PROGRESS BAR ----------------
+            Panel boxTimeline = new Panel();
+            boxTimeline.Dock = DockStyle.Top;
+            boxTimeline.Height = 36;
+            boxTimeline.BackColor = Graphite;
+            boxTimeline.Padding = new Padding(7, 4, 7, 4);
+
+            _lblStepTimeline = new Label();
+            _lblStepTimeline.Dock = DockStyle.Fill;
+            _lblStepTimeline.ForeColor = Color.FromArgb(167, 243, 208);
+            _lblStepTimeline.Font = new Font("Microsoft YaHei UI", 7.9F, FontStyle.Bold);
+            _lblStepTimeline.Text = "📍 当前进度：未打开零件 → 先在上方①新建第 1 步";
+            _lblStepTimeline.AutoEllipsis = true;
+            boxTimeline.Controls.Add(_lblStepTimeline);
+
+            // ---------------- STAGE 2 CARD: DEDICATED NEXT-STEP INPUT ----------------
+            Panel boxNext = new Panel();
+            boxNext.Dock = DockStyle.Top;
+            boxNext.Height = 136;
+            boxNext.BackColor = EmeraldSoft;
+            boxNext.Padding = new Padding(6, 5, 6, 5);
+
+            Panel nextStripe = new Panel();
+            nextStripe.Dock = DockStyle.Left;
+            nextStripe.Width = 4;
+            nextStripe.BackColor = Emerald;
+
+            Panel nextInner = new Panel();
+            nextInner.Dock = DockStyle.Fill;
+            nextInner.Padding = new Padding(5, 0, 0, 0);
+
+            _lblNextStageHdr = new Label();
+            _lblNextStageHdr.Text = "② 下一步（第 2 步）：在当前零件上继续画（专属框）";
+            _lblNextStageHdr.ForeColor = Color.FromArgb(6, 95, 70);
+            _lblNextStageHdr.Font = new Font("Microsoft YaHei UI", 8.3F, FontStyle.Bold);
+            _lblNextStageHdr.Dock = DockStyle.Top;
+            _lblNextStageHdr.Height = 17;
+
+            _cboNextPresets = new ComboBox();
+            _cboNextPresets.Dock = DockStyle.Top;
+            _cboNextPresets.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cboNextPresets.Font = new Font("Microsoft YaHei UI", 8.2F, FontStyle.Regular);
+            _cboNextPresets.SelectedIndexChanged += OnNextPresetSelected;
+
+            Panel spN = new Panel();
+            spN.Dock = DockStyle.Top;
+            spN.Height = 3;
+
+            _txtNextPrompt = new TextBox();
+            _txtNextPrompt.Dock = DockStyle.Top;
+            _txtNextPrompt.Multiline = true;
+            _txtNextPrompt.Height = 46;
+            _txtNextPrompt.ScrollBars = ScrollBars.Vertical;
+            _txtNextPrompt.BackColor = Color.White;
+            _txtNextPrompt.Font = new Font("Microsoft YaHei UI", 8.6F, FontStyle.Regular);
+            _txtNextPrompt.Text = "";
+
+            TableLayoutPanel nextBtns = new TableLayoutPanel();
+            nextBtns.Dock = DockStyle.Bottom;
+            nextBtns.Height = 28;
+            nextBtns.ColumnCount = 3;
+            nextBtns.RowCount = 1;
+            nextBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44F));
+            nextBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
+            nextBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
+
+            _btnAppendNext = MakeBtn("+ 执行第2步", Emerald, Color.White, 25);
+            _btnAppendNext.Dock = DockStyle.Fill;
+            _btnAppendNext.Margin = new Padding(0, 1, 2, 1);
+            _btnAppendNext.Click += delegate { AppendStepInSw(); };
+
+            Button btnNextSteps = MakeBtn("▶ 教程", Color.White, Graphite, 25);
+            btnNextSteps.Dock = DockStyle.Fill;
+            btnNextSteps.Margin = new Padding(2, 1, 2, 1);
+            btnNextSteps.Click += delegate { RequestRecipeSteps(true); };
+
+            Button btnUndo = MakeBtn("↩ 撤销", Color.White, Graphite, 25);
             btnUndo.Dock = DockStyle.Fill;
-            btnUndo.Margin = new Padding(3, 2, 0, 1);
+            btnUndo.Margin = new Padding(2, 1, 0, 1);
             btnUndo.Click += delegate { UndoLastStepInSw(); };
 
-            btnGrid.Controls.Add(btnGen, 0, 0);
-            btnGrid.Controls.Add(_btnBuildLive, 1, 0);
-            btnGrid.Controls.Add(btnAppend, 0, 1);
-            btnGrid.Controls.Add(btnUndo, 1, 1);
+            nextBtns.Controls.Add(_btnAppendNext, 0, 0);
+            nextBtns.Controls.Add(btnNextSteps, 1, 0);
+            nextBtns.Controls.Add(btnUndo, 2, 0);
 
-            topBox.Controls.Add(btnGrid);
-            topBox.Controls.Add(_txtRecipePrompt);
-            topBox.Controls.Add(sp1);
-            topBox.Controls.Add(_cboPresets);
-            topBox.Controls.Add(l1);
+            nextInner.Controls.Add(nextBtns);
+            nextInner.Controls.Add(_txtNextPrompt);
+            nextInner.Controls.Add(spN);
+            nextInner.Controls.Add(_cboNextPresets);
+            nextInner.Controls.Add(_lblNextStageHdr);
 
-            Panel gap = new Panel();
-            gap.Dock = DockStyle.Top;
-            gap.Height = 6;
+            boxNext.Controls.Add(nextInner);
+            boxNext.Controls.Add(nextStripe);
+
+            // ---------------- WRAPPED PINPOINT DIAGNOSTIC & QUICK-FIX CARD ----------------
+            _pnlDiagCard = new Panel();
+            _pnlDiagCard.Dock = DockStyle.Top;
+            _pnlDiagCard.Visible = false;
+            _pnlDiagCard.BackColor = CrimsonSoft;
+            _pnlDiagCard.BorderStyle = BorderStyle.FixedSingle;
+            _pnlDiagCard.Padding = new Padding(6, 5, 6, 5);
+            _pnlDiagCard.Height = 112;
+
+            Panel gap1 = new Panel(); gap1.Dock = DockStyle.Top; gap1.Height = 4;
+            Panel gap2 = new Panel(); gap2.Dock = DockStyle.Top; gap2.Height = 4;
+            Panel gap3 = new Panel(); gap3.Dock = DockStyle.Top; gap3.Height = 4;
 
             _rtbRecipeSteps = new RichTextBox();
             _rtbRecipeSteps.Dock = DockStyle.Fill;
@@ -640,9 +752,15 @@ namespace Rockbell.SwAddin
             _rtbRecipeSteps.BorderStyle = BorderStyle.FixedSingle;
             _rtbRecipeSteps.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
 
+            // WinForms Dock order: Fill first, then Top controls from bottom-most up to top-most
             page.Controls.Add(_rtbRecipeSteps);
-            page.Controls.Add(gap);
-            page.Controls.Add(topBox);
+            page.Controls.Add(gap3);
+            page.Controls.Add(_pnlDiagCard);
+            page.Controls.Add(boxNext);
+            page.Controls.Add(gap2);
+            page.Controls.Add(boxTimeline);
+            page.Controls.Add(gap1);
+            page.Controls.Add(boxBase);
         }
 
         private void BuildFinderTab(TabPage page)
@@ -971,19 +1089,49 @@ namespace Rockbell.SwAddin
 
             if (coach != null && GetBool(coach, "ok"))
             {
-                _cboPresets.Items.Clear();
+                _suppressPresetEvents = true;
+                _templatesList = new ArrayList();
+
+                Dictionary<string, object> s1 = new Dictionary<string, object>();
+                s1["label"] = "简单底板 (100×60×10)";
+                s1["prompt"] = "画一块长100宽60厚10的底板";
+                _templatesList.Add(s1);
+
+                Dictionary<string, object> s2 = new Dictionary<string, object>();
+                s2["label"] = "实心圆柱 (Ø40×高60)";
+                s2["prompt"] = "画一个直径40高60的圆柱";
+                _templatesList.Add(s2);
+
                 if (coach.ContainsKey("templates") && coach["templates"] is ArrayList)
                 {
-                    _templatesList = (ArrayList)coach["templates"];
-                    foreach (object tObj in _templatesList)
+                    foreach (object tObj in (ArrayList)coach["templates"])
                     {
                         Dictionary<string, object> t = tObj as Dictionary<string, object>;
                         if (t != null)
                         {
-                            _cboPresets.Items.Add("[新建基体] " + GetStr(t, "label", ""));
+                            _templatesList.Add(t);
                         }
                     }
                 }
+
+                _cboBasePresets.Items.Clear();
+                foreach (object tObj in _templatesList)
+                {
+                    Dictionary<string, object> t = tObj as Dictionary<string, object>;
+                    if (t != null)
+                    {
+                        _cboBasePresets.Items.Add("模板：" + GetStr(t, "label", ""));
+                    }
+                }
+                if (_cboBasePresets.Items.Count > 0)
+                {
+                    _cboBasePresets.SelectedIndex = 0;
+                    _txtBasePrompt.Text = GetStr(_templatesList[0] as Dictionary<string, object>, "prompt", "");
+                }
+
+                _cboNextPresets.Items.Clear();
+                _cboNextPresets.Items.Add("快捷填空：点此选下一步动作（或直接在下框输入）...");
+                _incTemplatesList = new ArrayList();
                 if (coach.ContainsKey("incremental_templates") && coach["incremental_templates"] is ArrayList)
                 {
                     _incTemplatesList = (ArrayList)coach["incremental_templates"];
@@ -992,24 +1140,14 @@ namespace Rockbell.SwAddin
                         Dictionary<string, object> t = tObj as Dictionary<string, object>;
                         if (t != null)
                         {
-                            _cboPresets.Items.Add("[叠加下步] " + GetStr(t, "label", "").Replace("第2步示例：", ""));
+                            _cboNextPresets.Items.Add("+ " + GetStr(t, "label", "").Replace("第2步示例：", ""));
                         }
                     }
                 }
-                if (_cboPresets.Items.Count > 0 && _templatesList.Count < _cboPresets.Items.Count)
-                {
-                    // Default highlight first incremental example so user can test Step 2 right away
-                    _cboPresets.SelectedIndex = _templatesList.Count;
-                }
-                else if (_cboPresets.Items.Count > 0)
-                {
-                    _cboPresets.SelectedIndex = 0;
-                }
+                _cboNextPresets.SelectedIndex = 0;
+                _suppressPresetEvents = false;
 
-                if (coach.ContainsKey("default_recipe") && coach["default_recipe"] is Dictionary<string, object>)
-                {
-                    RenderRecipeToBox((Dictionary<string, object>)coach["default_recipe"]);
-                }
+                RequestRecipeSteps(false);
 
                 if (coach.ContainsKey("features") && coach["features"] is ArrayList)
                 {
@@ -1045,51 +1183,233 @@ namespace Rockbell.SwAddin
             }
         }
 
-        private void OnPresetSelected(object sender, EventArgs e)
+        private void OnBasePresetSelected(object sender, EventArgs e)
         {
-            int idx = _cboPresets.SelectedIndex;
-            if (idx < 0)
-            {
-                return;
-            }
-            if (idx < _templatesList.Count)
+            if (_suppressPresetEvents) return;
+            int idx = _cboBasePresets.SelectedIndex;
+            if (idx >= 0 && idx < _templatesList.Count)
             {
                 Dictionary<string, object> t = _templatesList[idx] as Dictionary<string, object>;
                 if (t != null)
                 {
-                    _txtRecipePrompt.Text = GetStr(t, "prompt", "");
+                    _txtBasePrompt.Text = GetStr(t, "prompt", "");
+                    ClearDiagCard();
                     RequestRecipeSteps(false);
-                }
-            }
-            else
-            {
-                int incIdx = idx - _templatesList.Count;
-                if (incIdx >= 0 && incIdx < _incTemplatesList.Count)
-                {
-                    Dictionary<string, object> t = _incTemplatesList[incIdx] as Dictionary<string, object>;
-                    if (t != null)
-                    {
-                        _txtRecipePrompt.Text = GetStr(t, "prompt", "");
-                        RequestRecipeSteps(true);
-                    }
                 }
             }
         }
 
-        private void RequestRecipeSteps(bool forceIncremental)
+        private void OnNextPresetSelected(object sender, EventArgs e)
         {
-            string desc = (_txtRecipePrompt.Text ?? "").Trim();
-            if (desc.Length == 0)
+            if (_suppressPresetEvents) return;
+            int idx = _cboNextPresets.SelectedIndex - 1;
+            if (idx >= 0 && idx < _incTemplatesList.Count)
             {
+                Dictionary<string, object> t = _incTemplatesList[idx] as Dictionary<string, object>;
+                if (t != null)
+                {
+                    _txtNextPrompt.Text = GetStr(t, "prompt", "");
+                    ClearDiagCard();
+                    RequestRecipeSteps(true);
+                    _txtNextPrompt.Focus();
+                }
+            }
+        }
+
+        private void AppendRtfLine(Color col, float ptSize, FontStyle style, string text)
+        {
+            _rtbRecipeSteps.SelectionStart = _rtbRecipeSteps.TextLength;
+            _rtbRecipeSteps.SelectionLength = 0;
+            _rtbRecipeSteps.SelectionColor = col;
+            _rtbRecipeSteps.SelectionFont = new Font("Microsoft YaHei UI", ptSize, style);
+            _rtbRecipeSteps.AppendText(text + Environment.NewLine);
+            _rtbRecipeSteps.SelectionColor = _rtbRecipeSteps.ForeColor;
+        }
+
+        private void ClearDiagCard()
+        {
+            if (this.IsDisposed) return;
+            if (this.InvokeRequired)
+            {
+                this.BeginInvoke(new Action(ClearDiagCard));
                 return;
             }
-            bool isInc = forceIncremental;
-            SetStatus(isInc ? "正在生成在当前模型上继续叠加的分步教程..." : "正在按机械制图黄金顺序拆解建模步骤...", false);
+            _pnlDiagCard.Visible = false;
+            _pnlDiagCard.Controls.Clear();
+        }
+
+        private void RenderDiagCardUI(Dictionary<string, object> diag, string fallbackErr, string stage)
+        {
+            if (this.IsDisposed) return;
+            if (this.InvokeRequired)
+            {
+                this.BeginInvoke(new Action(delegate { RenderDiagCardUI(diag, fallbackErr, stage); }));
+                return;
+            }
+            _pnlDiagCard.SuspendLayout();
+            _pnlDiagCard.Controls.Clear();
+
+            string errTitle = diag != null ? GetStr(diag, "error_title", fallbackErr) : fallbackErr;
+            string recSum = diag != null ? GetStr(diag, "recognized_summary", "") : "";
+            string errDet = diag != null ? GetStr(diag, "error_detail", fallbackErr) : fallbackErr;
+            string howFix = diag != null ? GetStr(diag, "how_to_fix", "") : "";
+            string redir = diag != null ? GetStr(diag, "redirect_stage", "") : "";
+            ArrayList missing = (diag != null && diag.ContainsKey("missing_fields") && diag["missing_fields"] is ArrayList)
+                ? (ArrayList)diag["missing_fields"] : new ArrayList();
+
+            // 1. Always write the full untruncated diagnosis clearly at the top of the scrollable steps viewer too!
+            _rtbRecipeSteps.Clear();
+            AppendRtfLine(Crimson, 9.5F, FontStyle.Bold, "⚠️ 这一步未能执行 —— 原因与补救方法：");
+            AppendRtfLine(Crimson, 9.0F, FontStyle.Bold, "【错在哪】" + errTitle);
+            if (recSum.Length > 0)
+            {
+                AppendRtfLine(Emerald, 8.6F, FontStyle.Bold, "【已听懂】" + recSum);
+            }
+            if (errDet.Length > 0 && errDet != errTitle)
+            {
+                AppendRtfLine(Graphite, 8.6F, FontStyle.Regular, "【详情】" + errDet);
+            }
+            if (howFix.Length > 0)
+            {
+                AppendRtfLine(Orange, 8.6F, FontStyle.Bold, "【怎么改】" + howFix);
+            }
+
+            // 2. Compact interactive inline fixer right under the input boxes!
+            Label lblErrHdr = new Label();
+            lblErrHdr.Dock = DockStyle.Top;
+            lblErrHdr.Height = 36;
+            lblErrHdr.ForeColor = Crimson;
+            lblErrHdr.Font = new Font("Microsoft YaHei UI", 8.2F, FontStyle.Bold);
+            lblErrHdr.Text = "⚠️ " + errTitle;
+
+            if (missing.Count > 0)
+            {
+                List<TextBox> valBoxes = new List<TextBox>();
+                List<string> patchTpls = new List<string>();
+
+                FlowLayoutPanel fillFlow = new FlowLayoutPanel();
+                fillFlow.Dock = DockStyle.Top;
+                fillFlow.Height = missing.Count > 1 ? 58 : 32;
+                fillFlow.WrapContents = true;
+                fillFlow.Margin = new Padding(0);
+
+                for (int i = 0; i < missing.Count; i++)
+                {
+                    Dictionary<string, object> m = missing[i] as Dictionary<string, object>;
+                    if (m == null) continue;
+                    Label lm = new Label();
+                    lm.AutoSize = true;
+                    lm.Text = GetStr(m, "label", "尺寸") + ":";
+                    lm.ForeColor = Graphite;
+                    lm.Font = new Font("Microsoft YaHei UI", 8.0F, FontStyle.Bold);
+                    lm.Margin = new Padding(0, 5, 2, 2);
+
+                    TextBox tb = new TextBox();
+                    tb.Width = 54;
+                    tb.Font = new Font("Consolas", 8.6F, FontStyle.Bold);
+                    tb.Text = GetStr(m, "default", "10");
+                    tb.Margin = new Padding(0, 2, 6, 2);
+
+                    valBoxes.Add(tb);
+                    patchTpls.Add(GetStr(m, "patch_template", "，{val}"));
+                    fillFlow.Controls.Add(lm);
+                    fillFlow.Controls.Add(tb);
+                }
+
+                Button btnPatchRun = MakeBtn(stage == "base" ? "⚡ 补齐尺寸并新建第1步" : "⚡ 补齐尺寸并立即执行此步", stage == "base" ? Orange : Emerald, Color.White, 25);
+                btnPatchRun.Dock = DockStyle.Bottom;
+                btnPatchRun.Click += delegate
+                {
+                    TextBox targetBox = (stage == "base") ? _txtBasePrompt : _txtNextPrompt;
+                    string cur = (targetBox.Text ?? "").Trim().TrimEnd('。', '；', ';', '，', ',');
+                    for (int k = 0; k < valBoxes.Count; k++)
+                    {
+                        string v = (valBoxes[k].Text ?? "").Trim();
+                        string tpl = patchTpls[k];
+                        if (tpl.Contains("{val}"))
+                        {
+                            if (v.Length == 0) { SetStatus("请填入缺失的毫米数值", true); return; }
+                            cur += tpl.Replace("{val}", v);
+                        }
+                        else if (v.Length > 0)
+                        {
+                            cur += "，" + v;
+                        }
+                        else
+                        {
+                            cur += tpl;
+                        }
+                    }
+                    targetBox.Text = cur;
+                    ClearDiagCard();
+                    if (stage == "base") BuildParametricInSw();
+                    else AppendStepInSw();
+                };
+
+                _pnlDiagCard.Height = missing.Count > 1 ? 132 : 106;
+                _pnlDiagCard.Controls.Add(btnPatchRun);
+                _pnlDiagCard.Controls.Add(fillFlow);
+                _pnlDiagCard.Controls.Add(lblErrHdr);
+            }
+            else if (redir == "incremental" || redir == "base")
+            {
+                Button btnRedir = MakeBtn(
+                    redir == "incremental" ? "👉 一键移到下方【下一步框】并画到当前零件" : "👉 一键移到上方【第1步框】新建此零件",
+                    redir == "incremental" ? Emerald : Orange,
+                    Color.White,
+                    25
+                );
+                btnRedir.Dock = DockStyle.Bottom;
+                btnRedir.Click += delegate
+                {
+                    if (redir == "incremental")
+                    {
+                        _txtNextPrompt.Text = _txtBasePrompt.Text;
+                        ClearDiagCard();
+                        AppendStepInSw();
+                    }
+                    else
+                    {
+                        _txtBasePrompt.Text = _txtNextPrompt.Text;
+                        ClearDiagCard();
+                        BuildParametricInSw();
+                    }
+                };
+                _pnlDiagCard.Height = 82;
+                _pnlDiagCard.Controls.Add(btnRedir);
+                _pnlDiagCard.Controls.Add(lblErrHdr);
+            }
+            else
+            {
+                Label lblSub = new Label();
+                lblSub.Dock = DockStyle.Fill;
+                lblSub.ForeColor = Graphite;
+                lblSub.Font = new Font("Microsoft YaHei UI", 8.0F, FontStyle.Regular);
+                lblSub.Text = errDet;
+                _pnlDiagCard.Height = 96;
+                _pnlDiagCard.Controls.Add(lblSub);
+                _pnlDiagCard.Controls.Add(lblErrHdr);
+            }
+
+            _pnlDiagCard.ResumeLayout();
+            _pnlDiagCard.Visible = true;
+        }
+
+        private void RequestRecipeSteps(bool isIncremental)
+        {
+            string desc = ((isIncremental ? _txtNextPrompt.Text : _txtBasePrompt.Text) ?? "").Trim();
+            string stage = isIncremental ? "incremental" : "base";
+            if (desc.Length == 0)
+            {
+                RenderDiagCardUI(null, isIncremental ? "请先在【② 下一步专属输入框】填写要叠加的特征（或从上方快捷填空下拉框点选）" : "请先在【① 第 1 步输入框】填写要新建的主基体形状与毫米尺寸", stage);
+                return;
+            }
+            SetStatus(isIncremental ? "正在拆解下一步手动操作步骤..." : "正在拆解第 1 步建模操作卡片...", false);
             Task.Run(delegate
             {
                 Dictionary<string, object> body = new Dictionary<string, object>();
                 body["description"] = desc;
-                body["incremental"] = isInc;
+                body["incremental"] = isIncremental;
                 Dictionary<string, object> res = LocalEngineHost.RequestJson("POST", "/api/recipe", body, 10000);
                 if (!this.IsDisposed)
                 {
@@ -1097,8 +1417,19 @@ namespace Rockbell.SwAddin
                     {
                         if (GetBool(res, "ok") && res.ContainsKey("recipe") && res["recipe"] is Dictionary<string, object>)
                         {
-                            RenderRecipeToBox((Dictionary<string, object>)res["recipe"]);
-                            SetStatus(isInc ? "叠加步骤已就绪（点『+ 叠加此步』直接画在当前零件上）" : "建模步骤已生成（点『⚡ 新建画出』创建新零件）", false);
+                            Dictionary<string, object> rec = (Dictionary<string, object>)res["recipe"];
+                            Dictionary<string, object> diag = rec.ContainsKey("diagnosis") ? (rec["diagnosis"] as Dictionary<string, object>) : null;
+                            if (diag != null && !GetBool(diag, "ok"))
+                            {
+                                RenderDiagCardUI(diag, GetStr(diag, "error_title", "尺寸信息不足"), stage);
+                                SetStatus(GetStr(diag, "error_title", "请补充缺失尺寸"), true);
+                            }
+                            else
+                            {
+                                ClearDiagCard();
+                                RenderRecipeToBox(rec);
+                                SetStatus(isIncremental ? "本步教程已生成（点绿色『+ 执行』直接画到零件上）" : "制作步骤已就绪（点橙色『⚡ 新建第1步』创建零件）", false);
+                            }
                         }
                         else
                         {
@@ -1114,20 +1445,22 @@ namespace Rockbell.SwAddin
             _currentBuilderCfg = rec.ContainsKey("live_builder") ? (rec["live_builder"] as Dictionary<string, object>) : null;
             _btnBuildLive.Enabled = true;
 
-            StringBuilder sb = new StringBuilder();
+            _rtbRecipeSteps.Clear();
+            string prepTip = GetStr(rec, "prep_tip", "");
+            if (prepTip.Length > 0)
+            {
+                AppendRtfLine(Muted, 8.1F, FontStyle.Bold, "🛡️ " + prepTip);
+            }
+
             if (rec.ContainsKey("order_tips") && rec["order_tips"] is ArrayList)
             {
                 ArrayList tips = (ArrayList)rec["order_tips"];
-                if (tips.Count > 0)
+                foreach (object w in tips)
                 {
-                    sb.AppendLine("【防翻车顺序提醒】");
-                    foreach (object w in tips)
-                    {
-                        sb.AppendLine("• " + Convert.ToString(w));
-                    }
-                    sb.AppendLine(new string('─', 28));
+                    AppendRtfLine(Amber, 8.2F, FontStyle.Bold, "• " + Convert.ToString(w));
                 }
             }
+            AppendRtfLine(Color.FromArgb(203, 213, 225), 8.0F, FontStyle.Regular, new string('─', 28));
 
             if (rec.ContainsKey("steps") && rec["steps"] is ArrayList)
             {
@@ -1139,72 +1472,84 @@ namespace Rockbell.SwAddin
                     {
                         continue;
                     }
-                    sb.AppendLine(string.Format("■ 第 {0} 步 [{1}] {2}", GetInt(s, "step", 1), GetStr(s, "phase", ""), GetStr(s, "title", "")));
-                    sb.AppendLine("  【菜单】" + GetStr(s, "menu", ""));
-                    sb.AppendLine("  【快捷】" + GetStr(s, "shortcut", ""));
-                    sb.AppendLine("  " + GetStr(s, "detail", "").Replace("\n", "\n  "));
-                    sb.AppendLine();
+                    string opType = GetStr(s, "op_type", "add");
+                    Color tagCol = Orange;
+                    if (opType == "base") tagCol = RoyalBlue;
+                    else if (opType == "cut") tagCol = Crimson;
+                    else if (opType == "modify") tagCol = Emerald;
+
+                    int stepNo = GetInt(s, "step", 1);
+                    string badge = GetStr(s, "op_badge", GetStr(s, "phase", "工序"));
+                    AppendRtfLine(tagCol, 9.0F, FontStyle.Bold, string.Format("━━ 第 {0} 步 【{1}】 ━━", stepNo, badge));
+                    AppendRtfLine(Graphite, 8.9F, FontStyle.Bold, GetStr(s, "title", ""));
+                    AppendRtfLine(Color.FromArgb(51, 65, 85), 8.4F, FontStyle.Bold, "  ① 在哪画：" + GetStr(s, "target_where", "目标基准面/表面"));
+                    AppendRtfLine(tagCol, 8.4F, FontStyle.Bold, "  ② 点菜单：" + GetStr(s, "menu", "") + "  [" + GetStr(s, "shortcut", "") + "]");
+                    AppendRtfLine(Graphite, 8.5F, FontStyle.Regular, "  ③ 怎么做：" + GetStr(s, "detail", "").Replace("\n", "\n     "));
+                    AppendRtfLine(Muted, 6.5F, FontStyle.Regular, "");
                 }
             }
-            _rtbRecipeSteps.Text = sb.ToString();
+
+            string finTip = GetStr(rec, "finish_tip", "");
+            if (finTip.Length > 0)
+            {
+                AppendRtfLine(Emerald, 8.1F, FontStyle.Bold, "✓ " + finTip);
+            }
+            _rtbRecipeSteps.SelectionStart = 0;
+            _rtbRecipeSteps.ScrollToCaret();
         }
 
         private void BuildParametricInSw()
         {
-            string desc = (_txtRecipePrompt.Text ?? "").Trim();
+            string desc = (_txtBasePrompt.Text ?? "").Trim();
             if (desc.Length == 0)
             {
-                SetStatus("请先输入想画的几何体或零件描述", true);
+                RenderDiagCardUI(null, "第 1 步输入框为空：请先写明要新建的主基体形状与毫米尺寸", "base");
+                SetStatus("请先在①第1步框输入主基体形状与尺寸", true);
                 return;
             }
-            SetStatus("正在实时解析描述并在 SolidWorks 中自动绘制三维模型...", false);
+            SetStatus("正在校验尺寸并在 SolidWorks 中新建第 1 步模型...", false);
             Task.Run(delegate
             {
-                // Always parse the latest textbox prompt first so typing "画一个半径30的球" and clicking "⚡ 自动画出" works in 1 click!
-                Dictionary<string, object> recReq = new Dictionary<string, object>();
-                recReq["description"] = desc;
-                Dictionary<string, object> recRes = LocalEngineHost.RequestJson("POST", "/api/recipe", recReq, 10000);
-                Dictionary<string, object> builderCfg = null;
-                if (GetBool(recRes, "ok") && recRes.ContainsKey("recipe") && recRes["recipe"] is Dictionary<string, object>)
-                {
-                    Dictionary<string, object> rec = (Dictionary<string, object>)recRes["recipe"];
-                    builderCfg = rec.ContainsKey("live_builder") ? (rec["live_builder"] as Dictionary<string, object>) : null;
-                    if (!this.IsDisposed)
-                    {
-                        this.BeginInvoke(new Action(delegate { RenderRecipeToBox(rec); }));
-                    }
-                }
-                if (builderCfg == null)
-                {
-                    SetStatus("该描述暂不支持自动生成，请参考上方步骤手动绘制", true);
-                    return;
-                }
-
                 Dictionary<string, object> body = new Dictionary<string, object>();
-                body["builder"] = builderCfg;
+                body["description"] = desc;
                 body["target"] = "live";
                 Dictionary<string, object> res = LocalEngineHost.RequestJson("POST", "/api/build_recipe_part", body, 45000);
                 if (GetBool(res, "ok"))
                 {
-                    SetStatus(GetStr(res, "message", "自动建模完成！"), false);
+                    if (!this.IsDisposed)
+                    {
+                        this.BeginInvoke(new Action(delegate
+                        {
+                            ClearDiagCard();
+                            if (res.ContainsKey("recipe") && res["recipe"] is Dictionary<string, object>)
+                            {
+                                RenderRecipeToBox((Dictionary<string, object>)res["recipe"]);
+                            }
+                            _txtNextPrompt.Focus();
+                        }));
+                    }
+                    SetStatus(GetStr(res, "message", "第 1 步新建完成！请在②下一步框继续叠加特征"), false);
                     TriggerRefreshReport(false);
                 }
                 else
                 {
-                    SetStatus(GetStr(res, "error", "自动建模失败"), true);
+                    Dictionary<string, object> diag = res.ContainsKey("diagnosis") ? (res["diagnosis"] as Dictionary<string, object>) : null;
+                    RenderDiagCardUI(diag, GetStr(res, "error", "新建零件失败"), "base");
+                    SetStatus(diag != null ? GetStr(diag, "error_title", "请补充缺失尺寸") : GetStr(res, "error", "自动建模失败"), true);
                 }
             });
         }
 
         private void AppendStepInSw()
         {
-            string desc = (_txtRecipePrompt.Text ?? "").Trim();
+            string desc = (_txtNextPrompt.Text ?? "").Trim();
             if (desc.Length == 0)
             {
-                SetStatus("请先输入要在当前模型上继续画的特征描述", true);
+                RenderDiagCardUI(null, "下一步输入框为空：请先在【② 下一步专属框】写下要打的孔、槽、凸台或圆角及毫米尺寸", "incremental");
+                SetStatus("请先在②下一步专属框输入特征与尺寸", true);
                 return;
             }
-            SetStatus("正在当前打开的零件上继续叠加下一步特征...", false);
+            SetStatus("正在校验尺寸并在当前零件上继续叠加这一步...", false);
             Task.Run(delegate
             {
                 Dictionary<string, object> body = new Dictionary<string, object>();
@@ -1213,17 +1558,30 @@ namespace Rockbell.SwAddin
                 Dictionary<string, object> res = LocalEngineHost.RequestJson("POST", "/api/append_feature", body, 45000);
                 if (GetBool(res, "ok"))
                 {
-                    if (res.ContainsKey("recipe") && res["recipe"] is Dictionary<string, object> && !this.IsDisposed)
+                    if (!this.IsDisposed)
                     {
-                        Dictionary<string, object> rec = (Dictionary<string, object>)res["recipe"];
-                        this.BeginInvoke(new Action(delegate { RenderRecipeToBox(rec); }));
+                        this.BeginInvoke(new Action(delegate
+                        {
+                            ClearDiagCard();
+                            _txtNextPrompt.Text = "";
+                            _suppressPresetEvents = true;
+                            if (_cboNextPresets.Items.Count > 0) _cboNextPresets.SelectedIndex = 0;
+                            _suppressPresetEvents = false;
+                            if (res.ContainsKey("recipe") && res["recipe"] is Dictionary<string, object>)
+                            {
+                                RenderRecipeToBox((Dictionary<string, object>)res["recipe"]);
+                            }
+                            _txtNextPrompt.Focus();
+                        }));
                     }
                     SetStatus(GetStr(res, "message", "已在当前模型上叠加特征！"), false);
                     TriggerRefreshReport(false);
                 }
                 else
                 {
-                    SetStatus(GetStr(res, "error", "叠加特征失败"), true);
+                    Dictionary<string, object> diag = res.ContainsKey("diagnosis") ? (res["diagnosis"] as Dictionary<string, object>) : null;
+                    RenderDiagCardUI(diag, GetStr(res, "error", "叠加特征失败"), "incremental");
+                    SetStatus(diag != null ? GetStr(diag, "error_title", "这一步未能执行") : GetStr(res, "error", "叠加特征失败"), true);
                 }
             });
         }
@@ -1299,11 +1657,28 @@ namespace Rockbell.SwAddin
                         LocalEngineHost.RequestJson("POST", "/api/set_mode", mReq, 8000);
                     }
                     Dictionary<string, object> res = LocalEngineHost.RequestJson("GET", "/api/report", null, 30000);
+                    Dictionary<string, object> treeRes = null;
+                    if (GetBool(res, "ok") && res.ContainsKey("report") && res["report"] is Dictionary<string, object>)
+                    {
+                        Dictionary<string, object> rep = (Dictionary<string, object>)res["report"];
+                        ArrayList comps = (rep.ContainsKey("components") && rep["components"] is ArrayList) ? (ArrayList)rep["components"] : new ArrayList();
+                        if (comps.Count > 0)
+                        {
+                            Dictionary<string, object> c0 = comps[0] as Dictionary<string, object>;
+                            if (c0 != null)
+                            {
+                                string pid = GetStr(c0, "id", "");
+                                string fp = GetStr(c0, "file_path", "");
+                                string q = string.Format("/api/feature_tree?part_id={0}&file_path={1}", Uri.EscapeDataString(pid), Uri.EscapeDataString(fp));
+                                treeRes = LocalEngineHost.RequestJson("GET", q, null, 15000);
+                            }
+                        }
+                    }
                     if (!this.IsDisposed)
                     {
                         this.BeginInvoke(new Action(delegate
                         {
-                            RenderReportUI(res);
+                            RenderReportUI(res, treeRes);
                         }));
                     }
                 }
@@ -1314,7 +1689,7 @@ namespace Rockbell.SwAddin
             });
         }
 
-        private void RenderReportUI(Dictionary<string, object> res)
+        private void RenderReportUI(Dictionary<string, object> res, Dictionary<string, object> treeRes)
         {
             if (!GetBool(res, "ok") || !res.ContainsKey("report"))
             {
@@ -1334,6 +1709,37 @@ namespace Rockbell.SwAddin
             _lblScoreBadge.ForeColor = score >= 88 ? Color.FromArgb(52, 211, 153) : (score >= 68 ? Color.FromArgb(251, 191, 36) : Color.FromArgb(248, 113, 113));
 
             _componentsList = (rep.ContainsKey("components") && rep["components"] is ArrayList) ? (ArrayList)rep["components"] : new ArrayList();
+
+            // Update Live Step Timeline & Next-Step Number!
+            if (_componentsList.Count == 0)
+            {
+                _lblStepTimeline.Text = "📍 当前进度：未打开零件 → 请先在上方①新建第 1 步基体";
+                _lblNextStageHdr.Text = "② 下一步（第 2 步）：在当前零件上继续画（专属框）";
+                _btnAppendNext.Text = "+ 执行第2步";
+            }
+            else
+            {
+                List<string> solidNames = new List<string>();
+                if (treeRes != null && GetBool(treeRes, "ok") && treeRes.ContainsKey("tree") && treeRes["tree"] is Dictionary<string, object>)
+                {
+                    Dictionary<string, object> tr = (Dictionary<string, object>)treeRes["tree"];
+                    ArrayList fList = (tr.ContainsKey("features") && tr["features"] is ArrayList) ? (ArrayList)tr["features"] : new ArrayList();
+                    foreach (object fo in fList)
+                    {
+                        Dictionary<string, object> fd = fo as Dictionary<string, object>;
+                        if (fd != null && !GetBool(fd, "is_orphan_sketch"))
+                        {
+                            solidNames.Add(GetStr(fd, "name", ""));
+                        }
+                    }
+                }
+                int doneCnt = solidNames.Count;
+                int nextNo = doneCnt + 1;
+                string tailPreview = doneCnt == 0 ? "空零件" : (doneCnt <= 2 ? string.Join(" → ", solidNames.ToArray()) : ("…" + solidNames[doneCnt - 2] + " → " + solidNames[doneCnt - 1]));
+                _lblStepTimeline.Text = string.Format("📍 已完成 {0} 步 ({1}) → 待画第 {2} 步", doneCnt, tailPreview, nextNo);
+                _lblNextStageHdr.Text = string.Format("② 下一步（第 {0} 步）：在当前零件上继续画（专属框）", nextNo);
+                _btnAppendNext.Text = string.Format("+ 执行第{0}步", nextNo);
+            }
             ArrayList issues = (rep.ContainsKey("issues") && rep["issues"] is ArrayList) ? (ArrayList)rep["issues"] : new ArrayList();
 
             _pnlIssuesList.SuspendLayout();
@@ -1629,12 +2035,12 @@ namespace Rockbell.SwAddin
     }
 
     [ComVisible(true)]
-    [Guid("CF94E7B2-5C41-4A9E-B832-7F16C2026D44")]
-    [ProgId("Rockbell.SwTaskpaneAddin4")]
+    [Guid("DA94E7B2-5C41-4A9E-B832-7F16C2026E55")]
+    [ProgId("Rockbell.SwTaskpaneAddin5")]
     [ClassInterface(ClassInterfaceType.None)]
     public class RockbellSwAddin : ISwAddin
     {
-        public const string AddinGuid = "{CF94E7B2-5C41-4A9E-B832-7F16C2026D44}";
+        public const string AddinGuid = "{DA94E7B2-5C41-4A9E-B832-7F16C2026E55}";
         private object _swApp;
         private object _taskpaneView;
         private RockbellTaskpaneUI _uiControl;
@@ -1659,7 +2065,7 @@ namespace Rockbell.SwAddin
                     object hosted = null;
                     try
                     {
-                        hosted = ComUtil.Inv(_taskpaneView, "AddControl", "Rockbell.TaskpaneUI4", "");
+                        hosted = ComUtil.Inv(_taskpaneView, "AddControl", "Rockbell.TaskpaneUI5", "");
                     }
                     catch
                     {

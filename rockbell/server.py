@@ -276,28 +276,75 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/append_feature":
-                desc = payload.get("description", "")
-                parsed = parse_incremental_step(desc)
-                op_cfgs = payload.get("op_cfgs") or parsed.get("op_cfgs") or (
-                    [payload["op_cfg"]] if payload.get("op_cfg") else ([parsed["op_cfg"]] if parsed.get("op_cfg") else [])
-                )
-                if not op_cfgs:
-                    self.send_json({"ok": False, "error": "未能从该句提取出明确的几何特征与尺寸，请补充动作与毫米数值"}, 400)
+                desc = (payload.get("description") or "").strip()
+                allow_defaults = bool(payload.get("allow_defaults", False))
+                explicit_ops = payload.get("op_cfgs") or ([payload["op_cfg"]] if payload.get("op_cfg") else None)
+                parsed = parse_incremental_step(desc) if (desc or not explicit_ops) else {"is_incremental": True, "steps": [], "order_tips": [], "diagnosis": {"ok": True, "status": "ok"}}
+                diag = parsed.get("diagnosis") or {}
+
+                if explicit_ops is None and not allow_defaults and not diag.get("ok", True):
+                    err_msg = diag.get("error_title") or "描述信息还不够完整"
+                    if diag.get("error_detail"):
+                        err_msg = f"{err_msg} —— {diag['error_detail']}"
+                    self.send_json({
+                        "ok": False,
+                        "code": diag.get("status", "incomplete"),
+                        "error": err_msg,
+                        "diagnosis": diag,
+                        "recipe": parsed,
+                    }, 400)
                     return
+
+                op_cfgs = explicit_ops or parsed.get("op_cfgs") or ([parsed["op_cfg"]] if parsed.get("op_cfg") else [])
+                if not op_cfgs:
+                    self.send_json({
+                        "ok": False,
+                        "code": "unrecognized",
+                        "error": (diag.get("error_title") or "未能从该句提取出明确的几何特征与毫米尺寸，请按提示补充"),
+                        "diagnosis": diag,
+                        "recipe": parsed,
+                    }, 400)
+                    return
+
                 target = payload.get("target") or ("live" if _STATE.mode == "live" else "demo")
                 added_names = []
                 res = {"doc_title": "", "feature_name": "", "total_features": 0}
-                if target == "live":
-                    for one_op in op_cfgs:
-                        res = _STATE.bridge.append_feature_to_active_part(one_op)
-                        added_names.append(res["feature_name"])
-                    _STATE.mode = "live"
-                    msg = f"已在「{res['doc_title']}」上连续叠加 {len(added_names)} 项特征：{'、'.join(added_names)}！"
-                else:
-                    for one_op in op_cfgs:
-                        res = _STATE.demo_ws.append_demo_feature(one_op)
-                        added_names.append(res["feature_name"])
-                    msg = f"已在离线零件「{res['doc_title']}」上叠加：{'、'.join(added_names)}！"
+                try:
+                    if target == "live":
+                        for one_op in op_cfgs:
+                            res = _STATE.bridge.append_feature_to_active_part(one_op)
+                            added_names.append(res["feature_name"])
+                        _STATE.mode = "live"
+                        msg = f"已在「{res['doc_title']}」上完成第 {res['total_features']} 步叠加：{'、'.join(added_names)}！"
+                    else:
+                        for one_op in op_cfgs:
+                            res = _STATE.demo_ws.append_demo_feature(one_op)
+                            added_names.append(res["feature_name"])
+                        msg = f"已在离线零件「{res['doc_title']}」上叠加：{'、'.join(added_names)}！"
+                except SWBridgeError as sw_err:
+                    err_txt = str(sw_err)
+                    is_no_doc = "没有打开任何零件" in err_txt
+                    geo_diag = {
+                        "ok": False,
+                        "status": "no_active_part" if is_no_doc else "geometry_conflict",
+                        "stage": "incremental",
+                        "redirect_stage": "base" if is_no_doc else "",
+                        "recognized_summary": diag.get("recognized_summary") or "叠加三维特征",
+                        "error_title": "当前还没有打开零件（请先完成第 1 步新建基体）" if is_no_doc else "尺寸与当前零件冲突，SolidWorks 无法生成该特征",
+                        "error_detail": err_txt,
+                        "how_to_fix": "请先在【第 1 步】新建一个主基体零件，再来【下一步】继续画。" if is_no_doc else "请对照上方当前零件的实际毫米尺寸，把过大/越界的数字改小后再点执行。",
+                        "missing_fields": [],
+                        "quick_examples": [],
+                    }
+                    self.send_json({
+                        "ok": False,
+                        "code": geo_diag["status"],
+                        "error": err_txt,
+                        "diagnosis": geo_diag,
+                        "recipe": parsed,
+                    }, 400)
+                    return
+
                 self.send_json({"ok": True, "mode": _STATE.mode, "recipe": parsed, "result": res, "added_features": added_names, "message": msg})
                 return
 
@@ -324,29 +371,71 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/build_recipe_part":
-                builder_cfg = payload.get("builder") or {}
+                desc = (payload.get("description") or "").strip()
+                allow_defaults = bool(payload.get("allow_defaults", False))
+                rec_parsed = None
+                if desc:
+                    rec_parsed = generate_modeling_recipe(desc)
+                    diag = rec_parsed.get("diagnosis") or {}
+                    if not allow_defaults and not diag.get("ok", True):
+                        err_msg = diag.get("error_title") or "第 1 步描述还缺少关键尺寸"
+                        if diag.get("error_detail"):
+                            err_msg = f"{err_msg} —— {diag['error_detail']}"
+                        self.send_json({
+                            "ok": False,
+                            "code": diag.get("status", "incomplete"),
+                            "error": err_msg,
+                            "diagnosis": diag,
+                            "recipe": rec_parsed,
+                        }, 400)
+                        return
+
+                builder_cfg = payload.get("builder") or (rec_parsed.get("live_builder") if rec_parsed else None) or {}
                 if not builder_cfg:
                     self.send_json({"ok": False, "error": "当前造型暂不支持自动参数化生成，请按步骤卡片在 SolidWorks 中手动绘制"}, 400)
                     return
                 target = payload.get("target") or ("live" if _STATE.mode == "live" else "demo")
-                if target == "live":
-                    recipe_dir = None if payload.get("skip_save") else str(EXPORTS_DIR / "recipe_parts")
-                    res = _STATE.bridge.build_parametric_recipe_part(builder_cfg, save_dir=recipe_dir)
-                    _STATE.mode = "live"
+                try:
+                    if target == "live":
+                        recipe_dir = None if payload.get("skip_save") else str(EXPORTS_DIR / "recipe_parts")
+                        res = _STATE.bridge.build_parametric_recipe_part(builder_cfg, save_dir=recipe_dir)
+                        _STATE.mode = "live"
+                        self.send_json({
+                            "ok": True,
+                            "mode": "live",
+                            "recipe": rec_parsed,
+                            "result": res,
+                            "message": f"已在 SolidWorks 中新建并完成第 1 步基体：{res['title']}（现在可在下方【下一步】继续叠加特征！）",
+                        })
+                    else:
+                        res = _STATE.demo_ws.add_generated_recipe_part(builder_cfg)
+                        self.send_json({
+                            "ok": True,
+                            "mode": _STATE.mode,
+                            "recipe": rec_parsed,
+                            "result": res,
+                            "message": f"已在离线工作区新建零件：{res['title']}（现在可在下方【下一步】继续叠加特征！）",
+                        })
+                except SWBridgeError as sw_err:
+                    err_txt = str(sw_err)
+                    geo_diag = {
+                        "ok": False,
+                        "status": "geometry_conflict",
+                        "stage": "base",
+                        "redirect_stage": "",
+                        "recognized_summary": "新建零件主基体",
+                        "error_title": "尺寸冲突导致 SolidWorks 建模未成功",
+                        "error_detail": err_txt,
+                        "how_to_fix": "请检查各部分尺寸是否相互冲突（如内孔大于外径、圆角大于板厚），修改后再点新建。",
+                        "missing_fields": [],
+                        "quick_examples": [],
+                    }
                     self.send_json({
-                        "ok": True,
-                        "mode": "live",
-                        "result": res,
-                        "message": f"已在 SolidWorks 中自动建模并规范命名特征树：{res['title']}",
-                    })
-                else:
-                    res = _STATE.demo_ws.add_generated_recipe_part(builder_cfg)
-                    self.send_json({
-                        "ok": True,
-                        "mode": _STATE.mode,
-                        "result": res,
-                        "message": f"已在离线工作区生成参数化零件：{res['title']}（可直接在规格海报与 BOM 中查看）",
-                    })
+                        "ok": False,
+                        "code": "geometry_conflict",
+                        "error": err_txt,
+                        "diagnosis": geo_diag,
+                    }, 400)
                 return
 
             if path == "/api/feature_tree_apply":

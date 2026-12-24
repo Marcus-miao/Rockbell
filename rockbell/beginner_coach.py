@@ -122,6 +122,80 @@ def _strip_reference_context_numbers(text: str) -> str:
     s = re.sub(r"穿过[^，,；;。]{0,8}缝", " ", s)
     return s
 
+def _extract_size_numbers(clean_text: str) -> List[float]:
+    """Extract only actual geometric dimension numbers (excluding counts like '4个', angles like '45度',
+    M-thread codes like 'M4', and shape/tooth counts like '20齿' / '6边形')."""
+    s = clean_text or ""
+    s = re.sub(r"\b[23][dD]\b", " ", s)
+    s = re.sub(r"[mM]\s*\d+(?:\.\d+)?", " ", s)
+    s = re.sub(r"\d+(?:\.\d+)?\s*(?:度|°)", " ", s)
+    s = re.sub(r"\d+\s*(?:个|处|条|排|片|块|根|圈|道|瓣|层)(?!\s*(?:毫米|mm|厘米|cm|公分))", " ", s)
+    s = re.sub(r"第\s*\d+", " ", s)
+    s = re.sub(r"\d+\s*(?:个?齿|边形|棱柱|角星|角柱)", " ", s)
+    return [float(x) for x in re.findall(r"\d+(?:\.\d+)?", s)]
+
+
+def _lookup_gb_fastener(screw_m: float) -> Optional[Dict[str, Any]]:
+    if screw_m <= 0:
+        return None
+    tag = f"M{screw_m:g}".upper()
+    for row in FASTENER_CLEARANCE_TABLE:
+        if str(row.get("size", "")).upper() == tag:
+            return row
+    return None
+
+
+def _enrich_step_card(st: Dict[str, Any], default_op_type: str = "add") -> Dict[str, Any]:
+    """Attach visual operation category (`op_type`, `op_badge`) and structured 3-part breakdown
+    (`target_where`, `menu`, `key_params`) so every step card is instantly distinguishable."""
+    phase = str(st.get("phase") or "")
+    title = str(st.get("title") or "")
+    menu = str(st.get("menu") or "")
+    detail = str(st.get("detail") or "")
+    combined = phase + " " + title + " " + menu
+
+    if st.get("op_type"):
+        op_type = st["op_type"]
+    elif any(k in combined for k in ("圆角", "倒角", "斜角", "抽壳", "薄壁抽壳")):
+        op_type = "modify"
+    elif any(k in combined for k in ("切除", "孔", "槽", "窝", "扁位", "斜坡", "切半", "切平", "凹腔", "缺口")):
+        op_type = "cut"
+    elif "基体" in phase or default_op_type == "base":
+        op_type = "base"
+    else:
+        op_type = default_op_type
+
+    badge_map = {
+        "base": "第1步基体 · 新建主轮廓",
+        "add": "加材料 · 生长凸台/筋",
+        "cut": "减材料 · 打孔/切槽",
+        "modify": "边面修饰 · 圆角/倒角/抽壳",
+    }
+
+    # Extract concise "在哪画 / 选什么" from menu or detail
+    target_where = "零件目标表面 / 基准面"
+    for cand in (
+        "前视基准面", "上视基准面", "右视基准面",
+        "顶面外轮廓", "底面外轮廓", "外周四条角棱", "外周立着的竖直棱边", "内孔口边缘", "交界根部",
+        "零件顶面", "零件底面", "右侧面", "左侧面", "正前侧面", "背面", "外圆柱周面", "轴端端面",
+    ):
+        if cand in (title + " " + menu + " " + detail):
+            target_where = cand
+            break
+    if target_where == "零件目标表面 / 基准面":
+        if "→" in menu:
+            first_seg = menu.split("→")[0].strip()
+            if any(k in first_seg for k in ("面", "棱", "边", "端")):
+                target_where = first_seg
+
+    return {
+        **st,
+        "op_type": op_type,
+        "op_badge": badge_map.get(op_type, "建模工序"),
+        "target_where": st.get("target_where") or target_where,
+    }
+
+
 _HAS_THICK_RE = re.compile(r"厚(?:度)?\s*\d|\d+\s*(?:毫米|mm)?厚")
 
 
@@ -271,7 +345,7 @@ def _is_pure_incremental_clause(clause: str) -> bool:
 _CONTINUATION_PREFIX_RE = re.compile(
     r"^(?:每[个条片块处根圈道]|单[个条片块处]|相邻|其中|孔心|圆心|槽心|槽的?中心|两个?孔心|四个?孔心|"
     r"两条槽|左右两个孔|左右两个半圆|前后两个半圆|正中间一条|左右各\d+条|中间那个孔|最中间第?\d*条?|"
-    r"分布圆|分度圆|节圆|壁厚|四周留|四周侧壁|锥斗|厚度|齿宽|"
+    r"分布圆|分度圆|节圆|壁厚|四周留|四周侧壁|锥斗|厚度|齿宽|竖板高|竖直板高|竖直高|"
     r"通孔直径|先用直径|从右侧面往里扩|顶面往下扩|顶面这[0-9一二三四五六七八九十两]*个孔口|再从[^，,]{0,12}扩|再在[^，,]{0,12}扩|"
     r"从顶面一直往下切深|从顶面往下钻深|从孔壁往里|往里钻深|钻深\s*\d|槽底|里面槽底|里面的?平槽顶|"
     r"环槽内径|外径\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*[（(]|上下两面各往里掏深|(?:中间)?剩下一层|"
@@ -1111,9 +1185,15 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
 
     elif is_corner_holes:
         has_cb = any(k in desc for k in ("沉头", "台阶沉孔", "沉孔", "沉头坑"))
+        gb_row = _lookup_gb_fastener(screw_m) if (has_cb and screw_m > 0) else None
         m_ccb = re.search(r"扩.*?(?:直径|外径)\s*(\d+(?:\.\d+)?).*?深\s*(\d+(?:\.\d+)?)", desc)
-        cb_d = float(m_ccb.group(1)) if m_ccb else (_bdim(desc, r"扩一圈直径|沉头直径|沉孔直径|大孔直径", round(diam * 1.75, 1)) if has_cb else 0.0)
-        cb_h = float(m_ccb.group(2)) if m_ccb else (_bdim(desc, r"沉头深|沉孔深|扩.*?深", round(diam * 0.85, 1)) if has_cb else 0.0)
+        if m_ccb:
+            cb_d, cb_h = float(m_ccb.group(1)), float(m_ccb.group(2))
+        elif has_cb:
+            cb_d = _bdim(desc, r"扩一圈直径|沉头直径|沉孔直径|大孔直径", gb_row["cbore_d"] if gb_row else round(diam * 1.75, 1))
+            cb_h = _bdim(desc, r"沉头深|沉孔深|扩.*?深", gb_row["cbore_h"] if gb_row else round(diam * 0.85, 1))
+        else:
+            cb_d, cb_h = 0.0, 0.0
         only_bot_flange = any(k in desc for k in ("底翼板", "最底下那块"))
         sq_xy = _parse_xyz_shorthand(clean_main) if ("正方形" in desc or "围着" in desc) else None
         op_cfg = {
@@ -1201,8 +1281,14 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
             "detail": "画出矩形槽截面，通槽选『完全贯穿-两者』，盲槽选『给定深度』。",
         })
 
-    elif is_cut_action:
+    elif is_cut_action and (
+        is_round_hole
+        or any(k in clean_main for k in ("孔", "洞", "眼", "坑", "止口", "扩", "钻", "捅"))
+        or explicit_d > 0
+        or screw_m > 0
+    ):
         has_cb = any(k in desc for k in ("沉头", "台阶沉孔", "浅圆沉台", "密封垫圈", "浅平坑", "环形台阶", "扩一圈", "扩一个"))
+        gb_row = _lookup_gb_fastener(screw_m) if (has_cb and screw_m > 0) else None
         cb_d = 0.0
         cb_h = 0.0
         if has_cb:
@@ -1210,8 +1296,8 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
             if m_cb:
                 cb_d, cb_h = float(m_cb.group(1)), float(m_cb.group(2))
             else:
-                cb_d = _bdim(desc, r"沉头直径|台阶直径|沉孔直径|大孔直径", round(diam * 1.6, 1))
-                cb_h = _bdim(desc, r"沉头深|沉孔深|台阶深", 4.0)
+                cb_d = _bdim(desc, r"沉头直径|台阶直径|沉孔直径|大孔直径", gb_row["cbore_d"] if gb_row else round(diam * 1.6, 1))
+                cb_h = _bdim(desc, r"沉头深|沉孔深|台阶深", gb_row["cbore_h"] if gb_row else 4.0)
 
         only_wall = any(k in desc for k in ("顶盖", "侧壁")) and depth <= 0
         op_cfg = {
@@ -1303,40 +1389,619 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
     return op_cfg, steps, used_end
 
 
+def _diagnose_single_incremental_clause(clause: str, op_cfg: Optional[Dict[str, Any]], step_idx_label: str = "") -> Dict[str, Any]:
+    """Check whether an incremental follow-up clause has enough information to execute unambiguously,
+    and pinpoint EXACTLY what was recognized vs which millimeter dimension or shape is missing."""
+    raw = (clause or "").strip()
+    prefix = f"{step_idx_label}" if step_idx_label else ""
+    raw_main, _ = _split_main_and_parens(raw)
+    clean_main = _strip_reference_context_numbers(raw_main)
+    low = clean_main.lower()
+    size_nums = _extract_size_numbers(clean_main)
+    all_size_nums = _extract_size_numbers(_strip_reference_context_numbers(raw))
+    xyz = _parse_xyz_shorthand(clean_main)
+    ax_dx, ax_dz, ax_dy = _extract_explicit_axis_dims(clean_main)
+    m_screw = re.search(r"m(\d+(?:\.\d+)?)", low)
+    screw_m = float(m_screw.group(1)) if m_screw else 0.0
+
+    # 1. Stage mismatch: user typed a brand-new standalone base part into the Next-Step incremental box!
+    if any(raw.startswith(p) for p in ("画一个", "画个", "画一块", "先搞", "先画", "先整", "新建", "给我画", "帮我画", "一口气")) and not any(
+        k in raw for k in (
+            "当前", "顶", "底", "左", "右", "前", "后", "中间", "正中", "再", "继续",
+            "往上", "往下", "往外", "叠加", "加一", "立一", "长出", "打", "挖", "切", "钻", "掏", "倒", "磨", "抽壳",
+        )
+    ):
+        return {
+            "ok": False,
+            "status": "stage_mismatch",
+            "stage": "incremental",
+            "redirect_stage": "base",
+            "recognized_summary": f"新建独立主基体零件（「{raw}」）",
+            "error_title": "填错输入框啦：这句话是「新建第 1 步零件」，但你填在了「下一步叠加」框里",
+            "error_detail": f"「{raw}」描述的是从零新建一个独立零件主基体，而当前输入框用于在已有零件上继续打孔、挖槽、长凸台或倒圆角。",
+            "how_to_fix": "点击下方『转到第 1 步新建此零件』即可一键新建；或者改成『在顶面往上长出一个...』叠加到当前零件上。",
+            "missing_fields": [],
+            "quick_examples": [
+                "在正中间上下打一个直径16的贯穿圆孔",
+                "在顶面往上长出一个直径24高30的圆柱凸台",
+                "外边四个角倒半径5的圆角",
+            ],
+        }
+
+    # 2. Unrecognized / too vague (op_cfg is None)
+    if op_cfg is None:
+        has_pos_only = any(k in raw for k in ("顶面", "底面", "左边", "右边", "正面", "背面", "中间", "正中", "四角", "四个角"))
+        has_vague_verb = any(k in raw for k in ("切", "挖", "加", "长", "弄", "搞", "做", "修", "改", "打", "钻", "开"))
+        if has_pos_only and not has_vague_verb:
+            err_t = f"{prefix}只写了位置，还没写要做什么特征和尺寸"
+            err_d = f"你写了位置「{raw}」，但没有说明要在这里打圆孔、挖方槽、长圆柱还是倒角，也没有写毫米尺寸。"
+        elif has_vague_verb:
+            err_t = f"{prefix}只写了动作，缺少具体的几何形状名称与毫米尺寸"
+            err_d = f"在「{raw}」里看到了加工动作，但还不清楚具体形状（是圆孔、方槽、腰型孔、圆柱凸台、圆角还是抽壳？）以及具体多少毫米。"
+        else:
+            err_t = f"{prefix}未能听懂要叠加的特征：缺少【加工动作 + 特征形状 + 毫米尺寸】"
+            err_d = f"「{raw}」没有包含可识别的 SolidWorks 特征词与数值。"
+        return {
+            "ok": False,
+            "status": "unrecognized",
+            "stage": "incremental",
+            "redirect_stage": "",
+            "recognized_summary": "暂未识别出具体三维特征",
+            "error_title": err_t,
+            "error_detail": err_d,
+            "how_to_fix": "请按『在哪里 + 做什么特征 + 尺寸多少毫米』描述，或直接点击下方分类快捷按钮填入模板。",
+            "missing_fields": [],
+            "quick_examples": [
+                "在正中间上下打一个直径16的通孔",
+                "在顶面正中间挖一个长36宽10的贯穿腰型孔",
+                "在顶面往上长一个直径24高20的圆柱凸台",
+                "把四个角倒成半径5的圆角",
+            ],
+        }
+
+    # 3. Recognized op_cfg -> Verify all mandatory dimensions were explicitly supplied by user!
+    op = str(op_cfg.get("op") or "")
+    missing: List[Dict[str, Any]] = []
+    rec_label = op
+
+    hole_text = re.sub(r"(?:绕着|绕|沿着|沿|分布圆|分度圆|节圆)[^，,]*?(?:直径|半径)\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?(?:的那一圈|的分度圆|一圈)?", " ", clean_main)
+    hole_text = re.sub(r"[^，,]*?分度圆[^，,]*", " ", hole_text)
+    hole_text = re.sub(r"(?:并在|顺便在|再在|再从|顶面这[0-9一二三四五六七八九十两]*个孔口)[^，,]*?(?:扩|浅掏)[^，,]*", " ", hole_text)
+    explicit_r = _bdim(clean_main, r"半球窝半径|球窝半径|球?半径", 0.0) or (
+        _extract_number(r"(?:^|[^\u4e00-\u9fa5a-zA-Z])[rR]\s*(\d+(?:\.\d+)?)", clean_main, 0.0) if "圆角" not in clean_main else 0.0
+    )
+    explicit_d = _bdim(
+        hole_text,
+        r"通孔直径|盲孔直径|内孔直径|先用直径|每个孔直径|外径|直径|孔径|大径|圆通孔|通孔|盲孔|盲坑|内孔|轴孔|主轴孔|轴承大孔|轴承孔|销轴孔|顶杆孔|侧锁孔|安装孔|螺丝孔|安装眼儿?|圆洞|浅圆坑|圆坑|洞|孔|眼儿?|圆筒|圆台轮毂|中间圆台|环台|圆柱杆|粗圆柱|圆柱|柱子|圆盘|法兰",
+        0.0,
+    ) or _extract_number(r"[øØΦdD]\s*(\d+(?:\.\d+)?)", hole_text, 0.0)
+
+    if op == "add_fillet":
+        rec_label = "倒圆角特征"
+        has_r = (
+            _bdim(clean_main, r"半径|圆角", 0.0) > 0
+            or bool(re.search(r"[rR]\s*\d+(?:\.\d+)?", clean_main))
+            or bool(re.search(r"(?:磨成|倒成|搞成|磨个|倒个)\s*\d+(?:\.\d+)?", clean_main))
+        )
+        if not has_r:
+            missing.append({"key": "radius", "label": "圆角半径 R (mm)", "default": 5.0, "patch_template": "，半径{val}"})
+
+    elif op == "add_chamfer":
+        rec_label = "倒 45° 斜角特征"
+        ch_txt = re.sub(r"\d+(?:\.\d+)?\s*(?:度|°)\s*(?:的)?", " ", clean_main)
+        has_c = (
+            _extract_number(r"(?:削|倒)一?[个圈]?\s*[cC]?\s*(\d+(?:\.\d+)?)", ch_txt, 0.0) > 0
+            or _bdim(ch_txt, r"倒角|斜角|距离|宽", 0.0) > 0
+            or bool(re.search(r"[cC]\s*\d+(?:\.\d+)?", ch_txt))
+        )
+        if not has_c:
+            missing.append({"key": "width", "label": "倒角距离宽度 C (mm)", "default": 2.0, "patch_template": "，倒角宽{val}mm"})
+
+    elif op == "add_shell":
+        rec_label = f"薄壁抽壳掏空（{'底面' if op_cfg.get('open_face') == 'bottom' else '顶面'}开口）"
+        has_w = _bdim(clean_main, r"壁厚|壳厚|肉厚|厚度|厚|留", 0.0) > 0
+        if not has_w:
+            missing.append({"key": "wall", "label": "保留壁厚 (mm)", "default": 2.5, "patch_template": "，壁厚{val}mm"})
+
+    elif op in ("cut_hole", "cut_bolt_circle", "cut_corner_holes"):
+        rec_label = {"cut_hole": "打圆孔/盲孔/沉头孔", "cut_bolt_circle": "打圆周均布孔系", "cut_corner_holes": "打四角对称安装孔"}[op]
+        if explicit_d <= 0 and explicit_r <= 0 and screw_m <= 0:
+            missing.append({"key": "hole_d", "label": "孔的直径 Ø (mm)", "default": 10.0, "patch_template": "，直径{val}"})
+        if op == "cut_hole" and any(k in hole_text for k in ("盲孔", "盲坑", "浅圆坑", "浅平坑")) and float(op_cfg.get("depth", 0.0)) <= 0:
+            missing.append({"key": "depth", "label": "盲孔/凹坑深度 (mm)", "default": 12.0, "patch_template": "，深{val}"})
+        has_cb_word = any(k in raw for k in ("沉头", "台阶沉孔", "沉孔", "沉头坑"))
+        if has_cb_word and screw_m <= 0:
+            gave_cb = bool(re.search(r"(?:扩|浅掏).*?\d", raw)) or (_bdim(raw, r"沉头直径|台阶直径|沉孔直径|大孔直径|扩一圈直径", 0.0) > 0)
+            if not gave_cb:
+                base_hd = float(op_cfg.get("hole_d") or 6.5)
+                missing.append({"key": "cbore_d", "label": "沉头大孔直径 Ø (mm)", "default": round(base_hd * 1.7, 1), "patch_template": "，顶面扩直径{val}"})
+                missing.append({"key": "cbore_h", "label": "沉头深度 (mm)", "default": round(base_hd * 0.8, 1), "patch_template": "深{val}"})
+
+    elif op == "cut_obround_slot":
+        rec_label = "切腰型长圆孔/槽"
+        gave_l = (_bdim(raw, r"总长|槽长|圆心距|长度|长", 0.0) > 0) or (xyz is not None)
+        gave_w = (_bdim(clean_main, r"槽宽|宽度|宽", 0.0) > 0) or (xyz is not None)
+        if not gave_l:
+            missing.append({"key": "slot_len", "label": "腰型孔总长 (mm)", "default": 36.0, "patch_template": "，总长{val}"})
+        if not gave_w:
+            missing.append({"key": "slot_w", "label": "腰型孔槽宽 (mm)", "default": 10.0, "patch_template": "，槽宽{val}"})
+
+    elif op == "cut_rect_slot":
+        mode = str(op_cfg.get("open_mode") or "through")
+        rec_label = "切矩形槽/方孔/缺口"
+        if mode == "split_clamp_slit":
+            if _bdim(clean_main, r"缝宽|口宽|槽宽|宽", 0.0) <= 0:
+                missing.append({"key": "width", "label": "开口夹紧缝宽 (mm)", "default": 3.0, "patch_template": "，宽{val}"})
+        elif mode == "side_bottom_notch":
+            if _bdim(clean_main, r"宽", 0.0) <= 0 and not xyz:
+                missing.append({"key": "width", "label": "缺口宽度 (mm)", "default": 16.0, "patch_template": "，宽{val}"})
+            if _bdim(clean_main, r"总高|高|深", 0.0) <= 0 and not xyz:
+                missing.append({"key": "height", "label": "缺口高度 (mm)", "default": 12.0, "patch_template": "，高{val}"})
+        elif mode in ("top_through_z", "bottom_through_z", "cross_top_slots"):
+            if _bdim(clean_main, r"左右宽|槽宽|槽长|宽|长", 0.0) <= 0 and ax_dx is None and not xyz:
+                missing.append({"key": "length", "label": "通槽宽度 (mm)", "default": 24.0, "patch_template": "，宽{val}"})
+            if _bdim(clean_main, r"往下切深|往下深|切深|槽深|深度|深", 0.0) <= 0:
+                missing.append({"key": "depth", "label": "通槽切深 (mm)", "default": 8.0, "patch_template": "，深{val}"})
+        elif mode in ("top_pocket", "bottom_pocket"):
+            if not xyz and _bdim(clean_main, r"长|宽|边长", 0.0) <= 0:
+                missing.append({"key": "length", "label": "凹槽长度 (mm)", "default": 40.0, "patch_template": "，长{val}"})
+                missing.append({"key": "width", "label": "凹槽宽度 (mm)", "default": 30.0, "patch_template": "，宽{val}"})
+            if float(op_cfg.get("depth", 0.0)) <= 0 or _bdim(clean_main, r"往下掏深|往下切深|掏深|切深|槽深|深度|深", 0.0) <= 0:
+                missing.append({"key": "depth", "label": "凹坑深度 (mm)", "default": 5.0, "patch_template": "，深{val}"})
+        else:
+            if not xyz:
+                if _bdim(clean_main, r"总长|槽长|长度|长|边长", 0.0) <= 0 and ax_dx is None:
+                    missing.append({"key": "length", "label": "方孔长度 (mm)", "default": 30.0, "patch_template": "，长{val}"})
+                if _bdim(clean_main, r"总宽|槽宽|口宽|宽度|宽", 0.0) <= 0 and ax_dz is None and "正方" not in clean_main:
+                    missing.append({"key": "width", "label": "方孔宽度 (mm)", "default": 20.0, "patch_template": "，宽{val}"})
+
+    elif op == "cut_keyway":
+        rec_label = "切平键槽"
+        if _bdim(clean_main, r"键宽|槽宽|宽", 0.0) <= 0:
+            missing.append({"key": "width", "label": "键槽宽度 (mm)", "default": 6.0, "patch_template": "，宽{val}"})
+        if _bdim(clean_main, r"往孔外深|往下算深|往里啃进去大概|键深|槽深|深", 0.0) <= 0:
+            missing.append({"key": "depth", "label": "键槽深度 (mm)", "default": 3.0, "patch_template": "，深{val}"})
+
+    elif op == "cut_outer_groove":
+        rec_label = "车削外圆环槽/V带槽"
+        if _bdim(clean_main, r"上下宽|槽口宽|槽宽|口宽|宽", 0.0) <= 0:
+            missing.append({"key": "width", "label": "环槽宽度 (mm)", "default": 6.0, "patch_template": "，宽{val}"})
+        if _bdim(raw, r"往里车深|往里深|槽深|深", 0.0) <= 0:
+            missing.append({"key": "depth", "label": "环槽车深 (mm)", "default": 3.0, "patch_template": "，深{val}"})
+
+    elif op == "cut_annular_pocket":
+        rec_label = "车削环形减重凹腔"
+        if _bdim(clean_main, r"外径|大径", 0.0) <= 0:
+            missing.append({"key": "outer_d", "label": "环槽外径 Ø (mm)", "default": 80.0, "patch_template": "，外径{val}"})
+        if _bdim(clean_main, r"内径|内圈直径|内圈", 0.0) <= 0:
+            missing.append({"key": "inner_d", "label": "环槽内径 Ø (mm)", "default": 40.0, "patch_template": "，内径{val}"})
+        if _bdim(raw, r"掏深|槽深|深度|深", 0.0) <= 0:
+            missing.append({"key": "depth", "label": "环槽深度 (mm)", "default": 5.0, "patch_template": "，深{val}"})
+
+    elif op == "cut_dovetail_slot":
+        rec_label = "切梯形燕尾导轨槽"
+        if len(all_size_nums) < 2:
+            missing.append({"key": "open_w", "label": "燕尾槽窄口宽 (mm)", "default": 24.0, "patch_template": "，槽口宽{val}"})
+            missing.append({"key": "wide_w", "label": "燕尾槽内底宽 (mm)", "default": 36.0, "patch_template": "，槽底宽{val}"})
+            missing.append({"key": "depth", "label": "燕尾槽切深 (mm)", "default": 10.0, "patch_template": "，深{val}"})
+
+    elif op == "cut_t_slot":
+        rec_label = "铣削倒T型卡槽"
+        if len(all_size_nums) < 2:
+            missing.append({"key": "neck_w", "label": "上窄槽口宽 (mm)", "default": 10.0, "patch_template": "，槽口宽{val}往下切深6，加宽成18再往下切深8"})
+
+    elif op == "cut_hemisphere_dimple":
+        rec_label = "旋转切除半球窝"
+        if explicit_r <= 0 and explicit_d <= 0:
+            missing.append({"key": "radius", "label": "半球窝半径 R (mm)", "default": 15.0, "patch_template": "，半径{val}"})
+
+    elif op == "cut_slope_wedge":
+        rec_label = "顶角斜坡切削"
+        if len(all_size_nums) == 0:
+            missing.append({"key": "width", "label": "斜切退刀宽度 (mm)", "default": 15.0, "patch_template": "，顶面往里退{val}、侧面往下退{val}"})
+
+    elif op == "cut_wrench_flats":
+        rec_label = "铣削双面扳手扁位"
+        if len(size_nums) == 0:
+            missing.append({"key": "across_flats", "label": "两平面间留厚 (mm)", "default": 20.0, "patch_template": "，两平面之间留{val}厚、削20长"})
+
+    elif op == "cut_linear_holes":
+        is_slot_pat = float(op_cfg.get("slot_len", 0.0)) > 0
+        rec_label = "线性阵列条槽/散热缝" if is_slot_pat else "线性阵列一排圆孔"
+        if is_slot_pat:
+            if _bdim(clean_main, r"槽宽|缝宽|左右宽|宽", 0.0) <= 0 and ax_dx is None:
+                missing.append({"key": "hole_d", "label": "单条槽/缝宽度 (mm)", "default": 4.0, "patch_template": "，宽{val}"})
+            if not op_cfg.get("through_channel") and _bdim(clean_main, r"总高|总长|前后长|槽长|长", 0.0) <= 0 and ax_dz is None:
+                missing.append({"key": "slot_len", "label": "单条槽/缝长度 (mm)", "default": 36.0, "patch_template": "，长{val}"})
+        else:
+            if explicit_d <= 0 and screw_m <= 0:
+                missing.append({"key": "hole_d", "label": "每个圆孔直径 Ø (mm)", "default": 8.0, "patch_template": "，直径{val}"})
+
+    elif op == "add_symmetric_ribs":
+        rec_label = "添加三角形加强筋"
+        if _bdim(clean_main, r"左右厚|筋厚|厚度|厚|宽", 0.0) <= 0:
+            missing.append({"key": "thickness", "label": "加强筋板厚 (mm)", "default": 6.0, "patch_template": "，厚{val}"})
+
+    elif op == "add_cylinder_boss":
+        rec_label = "叠加圆柱凸台/轮毂"
+        if explicit_d <= 0 and explicit_r <= 0:
+            missing.append({"key": "outer_d", "label": "圆柱凸台外径 Ø (mm)", "default": 24.0, "patch_template": "，直径{val}"})
+        gave_h = _bdim(clean_main, r"往上长|往上高|往外凸出|凸出|总高|高度|长|高|伸出|厚", 0.0) > 0 or ax_dy is not None
+        if not gave_h:
+            missing.append({"key": "height", "label": "圆柱凸出高度/长度 (mm)", "default": 25.0, "patch_template": "，高{val}"})
+
+    elif op == "add_box_boss":
+        rec_label = "叠加方形凸台/底座"
+        thick_src = re.sub(r"(?:前后|左右)\s*(?:也是)?\s*(?:厚\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:毫米|mm)?厚)", " ", clean_main)
+        has_2d = (xyz is not None) or ("正方" in clean_main and len(size_nums) >= 1)
+        gave_l = has_2d or (ax_dx is not None) or (_bdim(clean_main, r"左右长|左右宽|总长|长度|长|边长", 0.0) > 0)
+        gave_w = has_2d or (ax_dz is not None) or ("跟底座齐平" in raw) or (_bdim(clean_main, r"前后宽|前后厚|前后长|总宽|宽度|宽", 0.0) > 0)
+        gave_h = (xyz is not None and xyz[2] is not None) or (ax_dy is not None) or (_bdim(thick_src, r"往上升高|往上高|往上长|高度|高|厚度|板厚|厚", 0.0) > 0)
+        if not gave_l:
+            missing.append({"key": "length", "label": "方台长度 L (mm)", "default": 50.0, "patch_template": "，长{val}"})
+        if not gave_w:
+            missing.append({"key": "width", "label": "方台宽度 W (mm)", "default": 50.0, "patch_template": "，宽{val}"})
+        if not gave_h:
+            missing.append({"key": "height", "label": "方台高度/厚度 (mm)", "default": 12.0, "patch_template": "，高{val}"})
+
+    elif op == "add_sphere_boss":
+        rec_label = "叠加圆球头"
+        if explicit_r <= 0 and explicit_d <= 0:
+            missing.append({"key": "radius", "label": "圆球头半径 R (mm)", "default": 15.0, "patch_template": "，半径{val}"})
+
+    elif op == "add_polygon_boss":
+        rec_label = "叠加正多边形螺母柱"
+        if _bdim(clean_main, r"对边宽|对边|宽|外径|直径", 0.0) <= 0:
+            missing.append({"key": "across_flats", "label": "多边形对边宽 (mm)", "default": 32.0, "patch_template": "，对边宽{val}"})
+        if _bdim(clean_main, r"高|长|厚", 0.0) <= 0:
+            missing.append({"key": "height", "label": "多边形凸台高度 (mm)", "default": 16.0, "patch_template": "，高{val}"})
+
+    elif op == "add_transverse_barrel":
+        rec_label = "架设横向轴承圆筒立柱"
+        if explicit_d <= 0:
+            missing.append({"key": "outer_d", "label": "轴承圆筒外径 Ø (mm)", "default": 50.0, "patch_template": "，外径{val}"})
+        if _bdim(clean_main, r"筒长|长|宽", 0.0) <= 0:
+            missing.append({"key": "length", "label": "轴承圆筒长度 (mm)", "default": 52.0, "patch_template": "，长{val}"})
+
+    elif op in ("add_twin_ears", "add_radial_lugs", "add_corner_bosses"):
+        rec_label = {"add_twin_ears": "叠加双耳立板", "add_radial_lugs": "叠加外周均布凸耳", "add_corner_bosses": "立内腔四角螺丝柱"}[op]
+        if len(all_size_nums) == 0:
+            missing.append({"key": "height", "label": "特征关键尺寸 (mm)", "default": 20.0, "patch_template": "，高{val}"})
+
+    if missing:
+        miss_names = "、".join(f"【{m['label']}】" for m in missing)
+        return {
+            "ok": False,
+            "status": "incomplete",
+            "stage": "incremental",
+            "redirect_stage": "",
+            "recognized_summary": f"已识别你想做：{rec_label}",
+            "error_title": f"{prefix}尺寸说得还不够：缺少 {miss_names}",
+            "error_detail": f"系统已听懂你要在模型上『{rec_label}』，但从「{raw}」中没找到 {miss_names}，为防止瞎猜画错，请先确认该数值。",
+            "how_to_fix": "直接在下方参数框填入数字点『补齐尺寸并立即执行』，或在原句末尾补上对应毫米数。",
+            "missing_fields": missing,
+            "quick_examples": [
+                "在正中间上下打一个直径16的贯穿圆孔",
+                "把外边四个角磨成半径5的圆角",
+                "在顶面往上长一个直径24高30的圆柱凸台",
+            ],
+        }
+
+    return {
+        "ok": True,
+        "status": "ok",
+        "stage": "incremental",
+        "redirect_stage": "",
+        "recognized_summary": rec_label,
+        "error_title": "",
+        "error_detail": "",
+        "how_to_fix": "",
+        "missing_fields": [],
+        "quick_examples": [],
+    }
+
+
+def _diagnose_single_base_clause(clause: str, live_builder: Optional[Dict[str, Any]], has_follow_ups: bool = False) -> Dict[str, Any]:
+    """Check whether the Step-1 primary base solid clause has a recognizable shape and complete millimeter dimensions."""
+    raw = (clause or "").strip()
+    raw_main, _ = _split_main_and_parens(raw)
+    clean_main = _strip_reference_context_numbers(raw_main)
+    size_nums = _extract_size_numbers(clean_main)
+    all_size_nums = _extract_size_numbers(_strip_reference_context_numbers(raw))
+    xyz = _parse_xyz_shorthand(clean_main)
+    ax_dx, ax_dz, ax_dy = _extract_explicit_axis_dims(clean_main)
+
+    if live_builder is None:
+        has_mod = any(k in raw for k in ("打", "挖", "切", "钻", "掏", "倒", "磨", "抽壳", "孔", "槽", "圆角", "斜角"))
+        if has_mod:
+            err_t = "未写第 1 步的主基体形状（这看起来像是在已有零件上加工的下一步动作）"
+            err_d = f"「{raw}」包含打孔/切削/修饰动作，但没说第 1 步的零件主基体是什么形状（如底板、圆柱、圆球、法兰盘等）。"
+            fix_s = "若要改当前已打开的零件，请把这句话填到下方的【下一步 · 在当前模型上继续画】专属输入框；若要新建零件，请先描述主基体形状与尺寸。"
+        else:
+            err_t = "未识别出具体的三维几何形状：请写出【形状名称 + 毫米尺寸】"
+            err_d = f"从「{raw}」中未找到支持建模的三维几何体名称（如：长方体板、圆柱、圆球、圆锥、圆环、直齿轮、六角螺母、L型支架、法兰盘、外壳盒子等）。"
+            fix_s = "请用大白话写明形状与尺寸，例如：『画一块长100宽60厚10的底板』或『画一个直径40高60的圆柱』。"
+        return {
+            "ok": False,
+            "status": "unrecognized",
+            "stage": "base",
+            "redirect_stage": "incremental" if has_mod else "",
+            "recognized_summary": "暂未识别出主基体形状",
+            "error_title": err_t,
+            "error_detail": err_d,
+            "how_to_fix": fix_s,
+            "missing_fields": [],
+            "quick_examples": [
+                "画一块长100宽60厚10的底板",
+                "画一个直径40高60的圆柱",
+                "画一个半径30的球",
+                "画一个20个齿、模数4、齿宽厚16的直齿轮",
+            ],
+        }
+
+    kind = str(live_builder.get("kind") or "")
+    missing: List[Dict[str, Any]] = []
+    kind_cn_map = {
+        "sphere": "圆球/半球体",
+        "cube": "正方体",
+        "cylinder": "圆柱/圆盘/圆管",
+        "plate": "长方体板件/方块",
+        "hollow_box": "薄壁外壳盒",
+        "cone": "圆锥/圆台体",
+        "funnel": "带翻边薄壁圆锥漏斗",
+        "torus": "圆环体",
+        "gear": "渐开线直齿轮",
+        "polygon": "正多棱柱/六角件",
+        "l_bracket": "L型直角支架",
+        "u_channel": "U型槽钢构件",
+        "t_bracket": "T型结构支架",
+        "flange": "法兰盘/端盖",
+        "step_shaft": "阶梯传动轴",
+        "swept_pipe": "90°扫描弯管",
+        "dumbbell": "一体回转哑铃",
+        "crank_link": "偏心摇臂连杆",
+        "cross": "十字形底盘",
+        "h_beam": "工字型支撑梁",
+        "star": "星形柱体",
+        "trapezoid": "梯形/楔形台体",
+        "semi_cyl": "半圆柱/拱门件",
+    }
+    rec_label = f"新建{kind_cn_map.get(kind, '三维基体')}"
+
+    explicit_r = _bdim(clean_main, r"球?半径", 0.0) or (
+        _extract_number(r"(?:^|[^\u4e00-\u9fa5a-zA-Z])[rR]\s*(\d+(?:\.\d+)?)", clean_main, 0.0) if "圆角" not in clean_main else 0.0
+    )
+    explicit_d = _bdim(
+        clean_main,
+        r"顶上大口外径|大口外径|底面直径|下底直径|底盘直径|圆盘直径|外径|大径|底径|直径|球径|圆饼|圆柱|圆筒|圆管|主管|轮坯|皮带轮",
+        0.0,
+    ) or _extract_number(r"[øØΦ]\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
+    base_thick_src = re.sub(r"(?:前后|左右)\s*(?:也是)?\s*(?:厚\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:毫米|mm)?厚)", " ", clean_main)
+
+    if kind == "sphere":
+        if explicit_r <= 0 and explicit_d <= 0 and len(size_nums) == 0:
+            missing.append({"key": "radius", "label": "球体半径 R (mm)", "default": 30.0, "patch_template": "，半径{val}"})
+        if any(k in clean_main for k in ("空心", "薄壁", "球壳")) and _bdim(raw, r"壁厚|壳厚|内径|内半径|留", 0.0) <= 0:
+            missing.append({"key": "wall", "label": "空心球壁厚 (mm)", "default": 3.0, "patch_template": "，壁厚{val}"})
+
+    elif kind == "cube":
+        if len(size_nums) == 0:
+            missing.append({"key": "side", "label": "正方体边长 (mm)", "default": 40.0, "patch_template": "，边长{val}"})
+
+    elif kind == "cylinder":
+        strict_d_txt = re.sub(r"(?:高|厚|长)\s*(?:为|是|=|:)?\s*\d+(?:\.\d+)?\s*(?:mm|毫米|cm|厘米)?", " ", clean_main)
+        gave_d = (
+            _bdim(strict_d_txt, r"外径|大径|底盘直径|圆盘直径|直径|半径|圆饼|圆柱|圆筒|圆管|主管|轮坯|皮带轮", 0.0) > 0
+            or bool(re.search(r"[øØΦrRdD]\s*\d", strict_d_txt))
+            or (xyz is not None)
+        )
+        gave_h = (
+            _bdim(clean_main, r"上下总厚|厚度|板厚|厚|总高|高度|柱高|管长|高|总长|长度|长", 0.0) > 0
+            or (xyz is not None)
+            or (ax_dy is not None)
+        )
+        if len(size_nums) == 0:
+            missing.append({"key": "outer_d", "label": "外径/直径 Ø (mm)", "default": 40.0, "patch_template": "，直径{val}"})
+            missing.append({"key": "height", "label": "高度/厚度 H (mm)", "default": 50.0, "patch_template": "，高{val}"})
+        elif len(size_nums) == 1:
+            if gave_h and not gave_d:
+                missing.append({"key": "outer_d", "label": "外径/直径 Ø (mm)", "default": 40.0, "patch_template": "，直径{val}"})
+            elif not gave_h:
+                missing.append({"key": "height", "label": "高度/厚度 H (mm)", "default": 50.0, "patch_template": "，高{val}"})
+        if (not has_follow_ups) and any(k in clean_main for k in ("圆管", "空心管", "空心圆柱", "套筒")) and _bdim(raw, r"内径|内孔|壁厚|管壁|留", 0.0) <= 0 and len(size_nums) < 3:
+            missing.append({"key": "inner_d", "label": "圆管内径 Ø (mm)", "default": 24.0, "patch_template": "，内径{val}"})
+
+    elif kind in ("plate", "hollow_box"):
+        has_xyz3 = (xyz is not None and xyz[2] is not None)
+        has_xyz2 = (xyz is not None)
+        gave_l = has_xyz2 or (ax_dx is not None) or ("正方" in clean_main and len(size_nums) >= 1) or (_bdim(clean_main, r"左右长|左右宽|总长|长度|长|边长", 0.0) > 0)
+        gave_w = has_xyz2 or (ax_dz is not None) or ("正方" in clean_main and len(size_nums) >= 1) or (_bdim(clean_main, r"前后宽|前后厚|前后长|总宽|宽度|宽", 0.0) > 0)
+        gave_t = has_xyz3 or (ax_dy is not None) or (_bdim(base_thick_src, r"上下总厚|板厚|厚度|厚", 0.0) > 0) or (_bdim(clean_main, r"上下高|总高|高度|高", 0.0) > 0)
+        if not gave_l:
+            missing.append({"key": "length", "label": "长度 L (mm)", "default": 100.0, "patch_template": "，长{val}"})
+        if not gave_w:
+            missing.append({"key": "width", "label": "宽度 W (mm)", "default": 60.0, "patch_template": "，宽{val}"})
+        if not gave_t:
+            t_key = "height" if kind == "hollow_box" else "thickness"
+            t_lbl = "盒子高度 H (mm)" if kind == "hollow_box" else "板厚/高度 (mm)"
+            t_pat = "，高{val}" if kind == "hollow_box" else "，厚{val}"
+            missing.append({"key": t_key, "label": t_lbl, "default": 35.0 if kind == "hollow_box" else 10.0, "patch_template": t_pat})
+
+    elif kind == "cone":
+        if explicit_d <= 0 and explicit_r <= 0:
+            missing.append({"key": "bottom_r", "label": "底面半径 R1 (mm)", "default": 25.0, "patch_template": "，底面半径{val}"})
+        if _bdim(clean_main, r"锥高|竖直高|总高|高度|高", 0.0) <= 0:
+            missing.append({"key": "height", "label": "圆锥/圆台高度 H (mm)", "default": 50.0, "patch_template": "，高{val}"})
+        if "圆台" in clean_main and _bdim(raw, r"底下小口外径|小口外径|上底直径|顶面直径|顶径|小径|上口直径|上底半径|顶半径|小口半径", 0.0) <= 0:
+            missing.append({"key": "top_r", "label": "圆台顶面小半径 R2 (mm)", "default": 12.0, "patch_template": "，上底半径{val}"})
+
+    elif kind == "torus":
+        if _bdim(clean_main, r"环半径|中心半径|大半径|外径|直径|半径", 0.0) <= 0 and explicit_r <= 0:
+            missing.append({"key": "major_r", "label": "圆环中心大半径 R (mm)", "default": 35.0, "patch_template": "，半径{val}"})
+        if _bdim(clean_main, r"管径|截面直径|线径|粗", 0.0) <= 0:
+            missing.append({"key": "tube_d", "label": "环管粗细截面直径 Ø (mm)", "default": 10.0, "patch_template": "，管径{val}"})
+
+    elif kind == "gear":
+        if _bdim(raw, r"齿数|个齿|齿", 0.0) <= 0:
+            missing.append({"key": "teeth", "label": "直齿轮齿数 z", "default": 20, "patch_template": "，{val}个齿"})
+        if _bdim(raw, r"模数|m=", 0.0) <= 0:
+            missing.append({"key": "module", "label": "齿轮模数 m (mm)", "default": 3.0, "patch_template": "，模数{val}"})
+        if _bdim(raw, r"齿宽厚|齿宽|厚度|厚", 0.0) <= 0:
+            missing.append({"key": "height", "label": "齿轮齿宽厚度 (mm)", "default": 14.0, "patch_template": "，齿宽厚{val}"})
+
+    elif kind == "polygon":
+        if _bdim(clean_main, r"对边宽|对边距离|对边|六角宽|宽|外径|直径", 0.0) <= 0 and explicit_d <= 0:
+            missing.append({"key": "across_flats", "label": "多边形对边宽度 (mm)", "default": 30.0, "patch_template": "，对边宽{val}"})
+        if _bdim(clean_main, r"厚|厚度|高|高度|长", 0.0) <= 0:
+            missing.append({"key": "height", "label": "多棱柱高度/厚度 (mm)", "default": 16.0, "patch_template": "，厚{val}"})
+
+    elif kind in ("l_bracket", "u_channel", "t_bracket"):
+        has_xyz3 = (xyz is not None and xyz[2] is not None)
+        if not has_xyz3:
+            if (ax_dx is None and ax_dz is None) and _bdim(raw, r"前后长|总长|长度|长", 0.0) <= 0:
+                missing.append({"key": "length", "label": "底长 L (mm)", "default": 70.0, "patch_template": "，长{val}"})
+            if (ax_dx is None) and _bdim(raw, r"左右宽|总宽|宽度|宽", 0.0) <= 0:
+                missing.append({"key": "width", "label": "宽度 W (mm)", "default": 50.0, "patch_template": "，宽{val}"})
+            if _bdim(raw, r"竖板高|往上立起一块高|总高|高度|高", 0.0) <= 0:
+                missing.append({"key": "height", "label": "总高度 H (mm)", "default": 55.0, "patch_template": "，高{val}"})
+            if _bdim(raw, r"板厚|壁厚|厚度|厚", 0.0) <= 0:
+                missing.append({"key": "thickness", "label": "板材壁厚 T (mm)", "default": 6.0, "patch_template": "，厚{val}"})
+
+    elif kind == "flange":
+        if explicit_d <= 0:
+            missing.append({"key": "flange_od", "label": "法兰底盘外径 Ø (mm)", "default": 90.0, "patch_template": "，法兰外径{val}"})
+        if _bdim(raw, r"法兰厚|底厚|板厚|厚", 0.0) <= 0 and _bdim(raw, r"总高|高度|高", 0.0) <= 0:
+            missing.append({"key": "flange_t", "label": "法兰底盘厚度 (mm)", "default": 8.0, "patch_template": "，底厚{val}，总高32"})
+
+    elif kind == "swept_pipe":
+        if explicit_d <= 0:
+            missing.append({"key": "pipe_od", "label": "弯管外径 Ø (mm)", "default": 24.0, "patch_template": "，外径{val}"})
+        if _bdim(raw, r"转弯半径|弯曲半径|弯头半径|半径", 0.0) <= 0:
+            missing.append({"key": "bend_r", "label": "转弯中心半径 R (mm)", "default": 45.0, "patch_template": "，转弯半径{val}"})
+
+    elif kind == "step_shaft":
+        if _bdim(raw, r"总长|长", 0.0) <= 0:
+            missing.append({"key": "total_length", "label": "阶梯轴总长 (mm)", "default": 90.0, "patch_template": "，总长{val}"})
+        if len(all_size_nums) < 2:
+            missing.append({"key": "mid_d", "label": "中段粗轴直径 Ø (mm)", "default": 26.0, "patch_template": "，中间直径{val}，两端直径16"})
+
+    elif kind in ("funnel", "dumbbell", "crank_link", "cross", "h_beam", "star", "trapezoid", "semi_cyl"):
+        min_req = 2 if kind in ("star", "semi_cyl") else 3
+        if len(all_size_nums) < min_req:
+            sample_patch_map = {
+                "funnel": "，顶上大口外径120、底下小口外径28、高65、壁厚3",
+                "dumbbell": "，总长160、两头配重直径70厚30、中间握把直径24",
+                "crank_link": "，大头外径48、小头外径32、两头中心距90、圆筒高24、连板宽22厚12",
+                "cross": "，长120、宽44、厚10",
+                "h_beam": "，长140、截面总高80、翼板宽60厚12、腹板厚10",
+                "star": "，半径35、厚10",
+                "trapezoid": "，下底宽70、上底宽36、高35、宽45",
+                "semi_cyl": "，半径30、厚25",
+            }
+            missing.append({"key": "_detail", "label": f"{rec_label}核心尺寸 (mm)", "default": "", "patch_template": sample_patch_map.get(kind, "")})
+
+    if missing:
+        miss_names = "、".join(f"【{m['label']}】" for m in missing)
+        return {
+            "ok": False,
+            "status": "incomplete",
+            "stage": "base",
+            "redirect_stage": "",
+            "recognized_summary": f"已识别主基体形状：{rec_label}",
+            "error_title": f"尺寸信息还差一点：缺少 {miss_names}",
+            "error_detail": f"已经听懂你想『{rec_label}』，但从「{raw}」中还没找到 {miss_names}，无法确定零件真实大小。",
+            "how_to_fix": "请直接在下方缺失参数框里填入毫米数点『补齐尺寸并立即新建』，或在描述里补充该尺寸。",
+            "missing_fields": missing,
+            "quick_examples": [
+                "画一块长100宽60厚10的底板",
+                "画一个直径40高60的圆柱",
+                "画一个半径30的球",
+            ],
+        }
+
+    return {
+        "ok": True,
+        "status": "ok",
+        "stage": "base",
+        "redirect_stage": "",
+        "recognized_summary": rec_label,
+        "error_title": "",
+        "error_detail": "",
+        "how_to_fix": "",
+        "missing_fields": [],
+        "quick_examples": [],
+    }
+
+
 def parse_incremental_step(description: str) -> Dict[str, Any]:
     """Parse single-action OR multi-clause colloquial follow-up step(s) stacked onto the active part."""
-    desc = (description or "").strip()
-    if not desc:
-        desc = INCREMENTAL_STEP_TEMPLATES[0]["prompt"]
+    raw_in = (description or "").strip()
+    if not raw_in:
+        diag_empty = {
+            "ok": False,
+            "status": "incomplete",
+            "stage": "incremental",
+            "redirect_stage": "",
+            "recognized_summary": "尚未输入下一步特征",
+            "error_title": "下一步输入框还是空的",
+            "error_detail": "请先在【下一步 · 在当前模型上继续画】输入框里写下你要追加的特征与尺寸。",
+            "how_to_fix": "可以直接点选上方的分类动作标签（打孔 / 挖槽 / 长圆柱 / 倒圆角 / 抽壳），或输入如『在正中间打直径16的通孔』。",
+            "missing_fields": [],
+            "quick_examples": [t["prompt"] for t in INCREMENTAL_STEP_TEMPLATES[:4]],
+        }
+        return {
+            "input_description": "",
+            "is_incremental": True,
+            "diagnosis": diag_empty,
+            "order_tips": [],
+            "steps": [],
+            "op_cfg": None,
+            "op_cfgs": [],
+        }
 
+    desc = raw_in
     sub_clauses = _split_compound_clauses(desc)
     op_cfgs: List[Dict[str, Any]] = []
     all_steps: List[Dict[str, Any]] = []
     prev_end = ""
+    first_bad_diag: Optional[Dict[str, Any]] = None
 
-    for sc in sub_clauses:
+    for idx_c, sc in enumerate(sub_clauses, 1):
         cfg, st_list, used_end = _parse_single_incremental_clause(sc, prev_end_pos=prev_end)
         if used_end:
             prev_end = used_end
+        lbl = f"第 {idx_c} 小句（「{sc[:18]}{'…' if len(sc) > 18 else ''}」）" if len(sub_clauses) > 1 else ""
+        c_diag = _diagnose_single_incremental_clause(sc, cfg, step_idx_label=lbl)
+        if not c_diag["ok"] and first_bad_diag is None:
+            first_bad_diag = c_diag
         if cfg is not None:
             op_cfgs.append(cfg)
         for st in st_list:
-            all_steps.append({
-                "step": len(all_steps) + 1,
-                "phase": st["phase"],
-                "title": st["title"],
-                "menu": st["menu"],
-                "shortcut": st["shortcut"],
-                "detail": st["detail"],
-            })
+            enriched = _enrich_step_card(st, default_op_type="add")
+            enriched["step"] = len(all_steps) + 1
+            all_steps.append(enriched)
 
-    tips = ["连续叠加模式：直接在当前激活零件上追加特征（随时可点『↩ 撤销上步』回退）！"]
+    final_diag = first_bad_diag or {
+        "ok": True,
+        "status": "ok",
+        "stage": "incremental",
+        "redirect_stage": "",
+        "recognized_summary": " + ".join(s["phase"] for s in all_steps) if all_steps else "叠加特征",
+        "error_title": "",
+        "error_detail": "",
+        "how_to_fix": "",
+        "missing_fields": [],
+        "quick_examples": [],
+    }
+
+    tips = ["连续叠加模式：直接在当前激活零件上追加特征（做错随时可点『↩ 撤销上一步』一键回退）！"]
     if len(op_cfgs) > 1:
-        tips.insert(0, f"复合叠加识别：已将该句自动拆解为 {len(op_cfgs)} 个连续三维特征，将按顺序一气呵成叠加到当前零件上！")
+        tips.insert(0, f"多步连加识别：已将这句话拆解为 {len(op_cfgs)} 个连续工序，将按顺序叠加到当前零件上！")
 
     return {
         "input_description": desc,
         "is_incremental": True,
+        "diagnosis": final_diag,
         "order_tips": tips,
         "steps": all_steps,
         "op_cfg": op_cfgs[0] if op_cfgs else None,
@@ -1442,13 +2107,7 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
     )
 
     has_hollow = any(k in clean_main for k in ("空心", "薄壁", "掏空", "抽壳", "圆管", "管子", "套筒", "球壳", "漏斗")) or inner_d > 0 or wall_t > 0
-    steps: List[Dict[str, Any]] = [{
-        "step": 1, "phase": "起手基准",
-        "title": "确认毫米单位制（MMGS）并将主草图对称锁定在坐标原点",
-        "menu": "右下角状态栏 → MMGS",
-        "shortcut": "原点锁中心",
-        "detail": "将主轮廓中心锁定在原点并完全定义草图，使前视/上视/右视三大基准面天然成为零件对称中心面。",
-    }]
+    steps: List[Dict[str, Any]] = []
     warnings: List[str] = []
     live_builder: Optional[Dict[str, Any]] = None
 
@@ -1861,70 +2520,123 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
 
 def generate_modeling_recipe(description: str) -> Dict[str, Any]:
     """Decompose ANY single-feature OR multi-clause complex colloquial Chinese description
-    into an ordered tutorial + executable compound 3D build pipeline (base + follow_up_ops).
+    into an ordered 1..N tutorial + pinpoint diagnosis + executable compound 3D build pipeline.
     """
-    desc = (description or "").strip()
-    if not desc:
-        desc = RECIPE_TEMPLATES[0]["prompt"]
+    raw_in = (description or "").strip()
+    if not raw_in:
+        diag_empty = {
+            "ok": False,
+            "status": "incomplete",
+            "stage": "base",
+            "redirect_stage": "",
+            "recognized_summary": "尚未输入第 1 步主基体",
+            "error_title": "第 1 步输入框还是空的",
+            "error_detail": "请先输入你想新建的零件形状与毫米尺寸（如：画一块长100宽60厚10的底板），或点选上方模板。",
+            "how_to_fix": "点选上方任意基础几何/零件模板，或用大白话输入形状与毫米数值。",
+            "missing_fields": [],
+            "quick_examples": [
+                "画一块长100宽60厚10的底板",
+                "画一个直径40高60的圆柱",
+                "画一个半径30的球",
+            ],
+        }
+        return {
+            "input_description": "",
+            "extracted_params": None,
+            "diagnosis": diag_empty,
+            "prep_tip": "起手准备：确认右下角状态栏单位为 MMGS（毫米），草图中心锁在坐标原点。",
+            "finish_tip": "完工自检：按 Ctrl+Q 强制完整重建，确认特征树无 (-) 欠定义草图。",
+            "order_tips": [],
+            "steps": [],
+            "live_builder": None,
+        }
 
+    desc = raw_in
     clauses = _split_compound_clauses(desc)
 
-    # Case 1: Pure incremental modifier(s) typed into main box (e.g. "四个角磨成R5圆角" or "根部磨R5圆角，内孔口削C2斜角")
+    # Case 1: Pure incremental modifier(s) typed into Step-1 Base box (e.g. "四个角磨成R5圆角" or "在中间打直径16的孔")
     if clauses and all(_is_pure_incremental_clause(c) for c in clauses):
         inc = parse_incremental_step(desc)
+        inc_diag = inc.get("diagnosis") or {}
         op_cfgs = inc.get("op_cfgs") or ([inc["op_cfg"]] if inc.get("op_cfg") else [])
         live_b = {"kind": "__append_only__", "op_cfgs": op_cfgs} if op_cfgs else None
+        if inc_diag.get("ok"):
+            box_diag = {
+                "ok": False,
+                "status": "stage_mismatch",
+                "stage": "base",
+                "redirect_stage": "incremental",
+                "recognized_summary": f"在已有零件上叠加：{inc_diag.get('recognized_summary', '局部特征')}",
+                "error_title": "填错输入框啦：这是「下一步叠加特征」，不能用来从零新建零件",
+                "error_detail": f"「{desc}」是在已有模型上做局部加工（打孔/挖槽/倒圆角等），你在【第 1 步 · 新建零件主基体】里还没有画主基体。",
+                "how_to_fix": "如果 SolidWorks 里已经打开了零件，请点下方『直接叠加到当前零件上』（或以后填在下方【下一步】专属输入框）；如果要新建零件，请先在【第 1 步】画一个底板/圆柱等基体！",
+                "missing_fields": [],
+                "quick_examples": [
+                    "画一块长100宽60厚10的底板",
+                    "画一个直径50高40的圆柱",
+                ],
+            }
+        else:
+            box_diag = dict(inc_diag)
+            box_diag["redirect_stage"] = "incremental"
         return {
             "input_description": desc,
             "extracted_params": None,
-            "order_tips": ["识别到这是对已有零件的叠加修改特征：点『+ 叠加此步』（或『⚡ 新建画出』）将直接作用在当前打开的零件上！"],
+            "diagnosis": box_diag,
+            "prep_tip": "提示：局部打孔/切槽/倒角请使用下方的【下一步 · 在当前模型上继续画】专属输入框。",
+            "finish_tip": "完工自检：按 Ctrl+Q 强制完整重建，确认单实体与草图完全定义。",
+            "order_tips": ["识别到这是对已有零件的叠加修改特征：请使用【下一步】框直接叠加在当前打开的零件上！"],
             "steps": inc["steps"],
             "live_builder": live_b,
         }
 
     # Case 2: Base solid clause + 0..N sequential follow-up incremental clauses
     has_extra = len(clauses) > 1
-    base_builder, steps, warnings, params_summary = _parse_single_base_clause(clauses[0], has_follow_ups=has_extra)
+    base_builder, raw_base_steps, warnings, params_summary = _parse_single_base_clause(clauses[0], has_follow_ups=has_extra)
+    base_diag = _diagnose_single_base_clause(clauses[0], base_builder, has_follow_ups=has_extra)
+
+    steps: List[Dict[str, Any]] = []
+    for idx_bs, st in enumerate(raw_base_steps):
+        enriched = _enrich_step_card(st, default_op_type="base" if idx_bs == 0 else "add")
+        enriched["step"] = len(steps) + 1
+        steps.append(enriched)
+
     follow_up_ops: List[Dict[str, Any]] = []
     prev_end = ""
+    first_follow_bad: Optional[Dict[str, Any]] = None
 
     if base_builder is not None and has_extra:
-        for extra_clause in clauses[1:]:
+        for idx_fc, extra_clause in enumerate(clauses[1:], 2):
             cfg, st_list, used_end = _parse_single_incremental_clause(extra_clause, prev_end_pos=prev_end)
             if used_end:
                 prev_end = used_end
+            lbl = f"第 {idx_fc} 步（「{extra_clause[:18]}{'…' if len(extra_clause) > 18 else ''}」）"
+            f_diag = _diagnose_single_incremental_clause(extra_clause, cfg, step_idx_label=lbl)
+            if not f_diag["ok"] and first_follow_bad is None:
+                first_follow_bad = f_diag
             if cfg is not None:
                 follow_up_ops.append(cfg)
                 for st in st_list:
-                    steps.append({
-                        "step": len(steps) + 1,
-                        "phase": st["phase"],
-                        "title": st["title"],
-                        "menu": st["menu"],
-                        "shortcut": st["shortcut"],
-                        "detail": st["detail"],
-                    })
+                    enriched = _enrich_step_card(st, default_op_type="add")
+                    enriched["step"] = len(steps) + 1
+                    steps.append(enriched)
 
         if follow_up_ops:
             base_builder = dict(base_builder)
             base_builder["follow_up_ops"] = follow_up_ops
-            warnings.insert(0, f"多工序口语连招拆解：已将整段描述精准拆解为『1 步主基体 + {len(follow_up_ops)} 步连续特征叠加』，点击一键即可全自动依序建完！")
+            warnings.insert(0, f"多工序口语连招拆解：已将整段描述拆解为『第 1 步主基体 + 后续 {len(follow_up_ops)} 步特征叠加』（共 {len(steps)} 步，与左侧特征树一一对应）！")
+
+    final_diag = base_diag if not base_diag["ok"] else (first_follow_bad or base_diag)
 
     if base_builder is None:
         warnings.append("暂未识别出支持自动生成的三维基体关键词（支持圆球/圆锥/漏斗/圆环/圆柱/圆盘/圆管/方体/棱柱/螺母/直齿轮/哑铃/阶梯轴/摇臂连杆/弯管/十字/工字梁/梯形/楔块/半圆拱/U槽/T件/L架/法兰端盖/外壳盒/板件等），请补充形状与尺寸。")
 
-    steps.append({
-        "step": len(steps) + 1,
-        "phase": "完工核验",
-        "title": "按 Ctrl+Q 强制完整重建并核验单实体、草图全黑与质量属性",
-        "menu": "Ctrl + Q → Rockbell 扫描模型",
-        "shortcut": "Ctrl + Q",
-        "detail": "确认特征树所有草图完全定义无 (-) 号、零报错且合并为单一实体，即可导出 STEP/STL、四视图或 1920×1200 规格海报。",
-    })
-
     return {
         "input_description": desc,
-        "extracted_params": params_summary,
+        "extracted_params": params_summary if base_builder is not None else None,
+        "diagnosis": final_diag,
+        "prep_tip": "起手准备：确认 SolidWorks 右下角单位为 MMGS（毫米），第 1 步主草图中心锁在坐标原点。",
+        "finish_tip": "完工自检：按 Ctrl+Q 强制完整重建，确认特征树无 (-) 欠定义草图且合并为单实体。",
         "order_tips": warnings,
         "steps": steps,
         "live_builder": base_builder,
