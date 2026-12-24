@@ -1,627 +1,57 @@
-"""Beginner Modeling Coach: Natural-Language Feature-to-Steps Recipe Planner,
-Colloquial SolidWorks Feature/Menu Finder, and Fastener/3D-Print Tolerance Reference.
+"""Beginner Modeling Coach: Compositional Natural-Language Feature-to-3D Engine,
+Multi-Clause Step Planner, Colloquial SolidWorks Menu Finder, and Fastener/3D-Print Reference.
 """
 
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 
 # ============================================================================
-# 1. Preset Example Prompts for Beginner Modeling Step Generator
+# 1. Preset Templates (Base Solids + Step-2/3 Incremental Follow-ups)
 # ============================================================================
 RECIPE_TEMPLATES = [
     {
-        "id": "l_bracket",
-        "label": "L型带加强筋电机支架",
-        "prompt": "画一个长70宽50厚6的L型直角支架，竖板高55，中间加一块三角形加强筋，底面打4个M4沉头安装孔，外边缘倒R3圆角",
+        "id": "bearing_block_full",
+        "label": "复杂连招：立式带肋轴承座",
+        "prompt": "先搞一块长120宽60厚12的底板，底面中间挖长64深3的前后贯通减重底槽，底板上方中心高46处加前后水平外径52长56的轴承圆筒带立柱，左右两侧加厚8的对称三角形加强筋，沿前后在离底面高46处打直径30的贯穿轴承孔，从顶面往下打直径6深18的注油盲孔，底板四角打4个直径9的通孔，底板四个角倒半径8的圆角",
+    },
+    {
+        "id": "spur_gear_demo",
+        "label": "机械传动：双面轮毂带键槽直齿轮",
+        "prompt": "画一个20个齿、模数4、齿宽厚16的直齿轮，齿轮两面正中间各鼓出来一圈直径44、往外凸出6毫米高的圆台轮毂，最正中心捅穿一个直径20的轴孔，孔边上再顺着轴向挖穿一条宽6、深3毫米的平键槽",
+    },
+    {
+        "id": "clevis_fork_demo",
+        "label": "CSWA考题：双耳U型叉架连杆头",
+        "prompt": "先搞一个长50、宽40、高60的方柱当叉头毛坯，从顶面正中间往下切掉一个左右宽26、深42的U型通槽前后全切穿，把左右两片耳朵顶上的前后四条横棱磨成R14的大圆角，在离最顶面往下20处从左往右水平打穿直径18的销轴孔，在最底面正中心往下接一根直径28、长35的圆柱杆，再从圆柱杆最底端往上钻一个直径14、深25的盲孔",
+    },
+    {
+        "id": "motor_slide_plate",
+        "label": "机加板件：双腰型槽沉头调节板",
+        "prompt": "画一块长150、宽70、厚10的扁平钢板，四个角全磨成R12的圆角，圆心离左边边缘30且前后居中的地方打一个直径24的圆通孔并在顶面扩一圈直径34深4毫米的台阶沉孔，右半边前后对称开两条平行顺着长度方向的腰型通孔，每条腰型孔总长55、槽宽12，两条槽中心前后相距34，槽中心离板子右边边缘50",
     },
     {
         "id": "sphere_demo",
-        "label": "圆球 / 半球 / 空心球壳",
+        "label": "基础几何：圆球 / 半球 / 空心球",
         "prompt": "画一个半径30的球",
     },
     {
         "id": "cyl_cone_demo",
-        "label": "圆柱 / 圆管 / 圆锥体",
-        "prompt": "画一个外径40内径24高60的空心圆管",
+        "label": "薄壁回转：带翻边圆锥出料漏斗",
+        "prompt": "画个带翻边的圆锥漏斗，顶上大口外径120、底下小口外径28、锥斗竖直高65，最顶上外圈往外翻出一圈外径140、厚4毫米的平法兰边，最底下小口再竖直往下接一段外径28、长35的直出料管，从上到下里头全部掏空打通，壁厚统一留3毫米",
     },
     {
-        "id": "mount_plate",
-        "label": "四角沉头孔安装底板",
-        "prompt": "长100宽60厚8的矩形安装底板，正中间挖一个直径28的圆孔，四个角各打一个M4通孔，四周倒C1.5斜角",
-    },
-    {
-        "id": "flange_bushing",
-        "label": "圆周均布6孔法兰轴套",
-        "prompt": "底盘直径90厚8的圆形法兰，中间凸起外径44高32的圆柱，中心贯穿直径20通孔，底盘一圈均布6个M5安装孔",
+        "id": "l_bracket",
+        "label": "结构支架：L型加强筋电机座",
+        "prompt": "画一个长70宽50厚6的L型直角支架，竖板高55，中间加一块三角形加强筋，底面打4个M4安装孔",
     },
     {
         "id": "shell_box",
-        "label": "薄壁圆角电子外壳盒",
-        "prompt": "长90宽65高35的圆角塑料外壳盒子，四角圆角R6，顶部开口掏空壁厚2.5mm",
-    },
-    {
-        "id": "hex_nut_prism",
-        "label": "正六角螺母 / 多棱柱",
-        "prompt": "对边宽30厚16的正六角螺母块，中心贯穿直径16通孔",
-    },
-    {
-        "id": "step_shaft",
-        "label": "阶梯传动圆轴",
-        "prompt": "总长85的阶梯圆轴，左段直径14长25，中段直径22长35，右段直径14长25",
+        "label": "电子外壳：带散热缝薄壁电子盒盖",
+        "prompt": "先整一个长120宽80高45的长方体块，把立着的四条竖棱磨成半径10的圆角，把底面掀开往里头掏空留3毫米壁厚，在顶盖离最左边外侧30且前后居中处捅穿直径22的按钮圆洞，顶盖右半边开一排5条长40宽4间距10离最右边外侧35的平行散热缝切穿顶盖，最右边侧壁底下正中间往上挖宽16高12的走线方缺口",
     },
 ]
 
-
-def _extract_number(pattern: str, text: str, default: float) -> float:
-    m = re.search(pattern, text, re.IGNORECASE)
-    if m:
-        try:
-            return float(m.group(1))
-        except Exception:
-            pass
-    return default
-
-
-def generate_modeling_recipe(description: str) -> Dict[str, Any]:
-    """Parse a plain-Chinese part description (covering both basic 3D geometric primitives
-    like spheres/cylinders/cones/cubes/toruses/prisms and mechanical parts like brackets/flanges/boxes)
-    and output step-by-step SolidWorks instructions + live parametric 3D builder config.
-    """
-    desc = (description or "").strip()
-    if not desc:
-        desc = RECIPE_TEMPLATES[0]["prompt"]
-
-    low = desc.lower()
-
-    # Fallback bare number for concise prompts like "画一个半径30的球" or "边长40的正方体"
-    all_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", low)]
-    first_num = all_nums[0] if all_nums else 50.0
-
-    dims_3 = re.search(r"(\d+(?:\.\d+)?)\s*[*x×]\s*(\d+(?:\.\d+)?)\s*[*x×]\s*(\d+(?:\.\d+)?)", low)
-    side_len = _extract_number(r"(?:边长|棱长|方体|方块)\s*(\d+(?:\.\d+)?)", desc, first_num)
-    length = float(dims_3.group(1)) if dims_3 else _extract_number(r"(?:长|长度|总长)\s*(\d+(?:\.\d+)?)", desc, 80.0)
-    width = float(dims_3.group(2)) if dims_3 else _extract_number(r"(?:宽|宽度|对边宽|对边)\s*(\d+(?:\.\d+)?)", desc, 50.0)
-    thickness = float(dims_3.group(3)) if dims_3 else _extract_number(r"(?:厚|厚度|底厚)\s*(\d+(?:\.\d+)?)", desc, 6.0)
-    height = _extract_number(r"(?:高|高度|竖板高|总高|柱高|锥高|管长)\s*(\d+(?:\.\d+)?)", desc, 50.0)
-
-    # Distinguish explicit radius vs explicit diameter
-    explicit_r = _extract_number(r"(?:球?半径)\s*[rR]?\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    if explicit_r <= 0 and "圆角" not in desc:
-        explicit_r = _extract_number(r"(?:^|[^\u4e00-\u9fa5a-zA-Z])[rR]\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    explicit_d = _extract_number(r"(?:直径|外径|大径|底径|底面直径|底盘直径|圆盘直径|球径|[øØΦ])\s*(\d+(?:\.\d+)?)", desc, 0.0)
-
-    if explicit_d > 0:
-        outer_d = explicit_d
-        radius = explicit_d / 2.0
-    elif explicit_r > 0:
-        radius = explicit_r
-        outer_d = explicit_r * 2.0
-    else:
-        outer_d = first_num if all_nums else 60.0
-        radius = outer_d / 2.0
-
-    top_d = _extract_number(r"(?:上底直径|顶径|小径|顶面直径)\s*[øØ]?\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    top_r = _extract_number(r"(?:上底半径|顶半径)\s*[rR]?\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    if top_r > 0 and top_d <= 0:
-        top_d = top_r * 2.0
-
-    boss_d = _extract_number(r"(?:凸起外径|凸台直径|中段直径)\s*[øØ]?\s*(\d+(?:\.\d+)?)", desc, round(outer_d * 0.52, 1))
-    inner_r = _extract_number(r"(?:内半径)\s*[rR]?\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    inner_d = _extract_number(r"(?:内径|内孔|通孔直径|中心.*?直径|贯穿.*?直径|中间.*?直径|孔径)\s*[øØ]?\s*(\d+(?:\.\d+)?)", desc, inner_r * 2.0)
-    wall_t = _extract_number(r"(?:壁厚|壳厚|管壁)\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    fillet_r = _extract_number(r"(?:圆角)\s*[rR]?\s*(\d+(?:\.\d+)?)", desc, 3.0)
-    chamfer_c = _extract_number(r"(?:倒角|斜角)\s*[cC]?\s*(\d+(?:\.\d+)?)", desc, 1.0)
-
-    m_screw = re.search(r"m(\d+(?:\.\d+)?)", low)
-    screw_m = float(m_screw.group(1)) if m_screw else 4.0
-    hole_cnt_m = re.search(r"(\d+)\s*个\s*(?:m\d+|沉头|安装|通)?孔", low)
-    hole_count = int(hole_cnt_m.group(1)) if hole_cnt_m else (6 if "均布" in desc or "一圈" in desc else 4)
-
-    # Classify geometric archetype (primitives first, then composite mechanical structures!)
-    is_sphere = any(k in desc for k in ("球", "半球", "球体", "圆球", "球壳"))
-    is_torus = any(k in desc for k in ("圆环", "甜甜圈", "o型圈", "o形圈", "胶圈", "环体")) and "法兰" not in desc
-    is_cone = any(k in desc for k in ("圆锥", "圆台", "锥体", "锥形", "漏斗"))
-    is_cube = any(k in desc for k in ("正方体", "立方体"))
-    is_polygon = any(k in desc for k in ("六角", "六边形", "六棱柱", "螺母", "八角", "八棱柱", "五边形", "三棱柱", "正多边形", "多棱柱"))
-    is_sweep = any(k in desc for k in ("弯管", "扫描", "扫掠", "弹簧", "螺旋"))
-    is_shaft = any(k in desc for k in ("阶梯轴", "传动轴", "阶梯圆轴")) and "法兰" not in desc
-    is_flange = any(k in desc for k in ("法兰", "法兰盘", "带底盘轴套")) or ("轴套" in desc and ("均布" in desc or "底盘" in desc))
-    is_cylinder = (
-        any(k in desc for k in ("圆柱", "圆棒", "圆杆", "圆盘", "圆饼", "圆管", "空心管", "套筒", "圆筒", "直管"))
-        and not is_flange and not is_sweep and not is_shaft
-    )
-    is_u_channel = any(k in low for k in ("u型", "u形", "凹槽", "槽钢", "c型槽"))
-    is_t_bracket = any(k in low for k in ("t型", "t形", "丁字"))
-    is_l_bracket = any(k in low for k in ("l型", "l形", "直角支架", "角码", "竖板"))
-    is_shell_box = any(k in desc for k in ("抽壳", "掏空", "外壳", "盒子", "收纳盒", "壳体")) and not is_sphere and not is_cylinder
-
-    has_hollow = any(k in desc for k in ("空心", "薄壁", "掏空", "抽壳", "圆管", "套筒", "球壳")) or inner_d > 0 or wall_t > 0
-    has_rib = any(k in desc for k in ("加强筋", "筋", "肋板", "三角筋"))
-    has_counterbore = any(k in desc for k in ("沉头", "内六角"))
-    has_threaded = any(k in desc for k in ("螺纹孔", "攻丝", "螺孔"))
-    has_holes = (has_counterbore or has_threaded or ("孔" in desc)) and not is_sphere and not is_torus and not is_cone
-    if is_cylinder and "个" not in desc and not m_screw:
-        # Single coaxial bore in a tube/cylinder is already handled by inner_d, not bolt-pattern holes
-        has_holes = False
-    if is_polygon and "个" not in desc:
-        has_holes = False
-
-    has_circular_pat = any(k in desc for k in ("均布", "一圈", "圆周阵列", "环形"))
-    has_mirror = any(k in desc for k in ("对称", "镜像"))
-    has_slot = any(k in desc for k in ("键槽", "腰型孔", "长圆孔", "插口", "开槽", "开口"))
-    has_fillet = "圆角" in desc
-    has_chamfer = any(k in desc for k in ("倒角", "斜角")) or bool(re.search(r"\bc\d+", low))
-
-    steps: List[Dict[str, Any]] = []
-    warnings: List[str] = []
-    live_builder = None
-
-    # Step 1: Universal Unit & Origin Preparation
-    steps.append({
-        "step": 1,
-        "phase": "起手准备",
-        "title": "确认毫米单位制（MMGS）并将几何中心对齐坐标原点",
-        "menu": "右下角状态栏 → 确认显示「MMGS」",
-        "shortcut": "Ctrl + N 新建零件",
-        "detail": (
-            "新建零件后先看一眼窗口右下角是否为 MMGS（毫米·克·秒）。\n"
-            "新手黄金习惯：永远把草图的圆心或对称中心点在红色『坐标原点』上，这样草图一步变黑完全定义，后续剖视或镜像也天然对称。"
-        ),
-    })
-
-    # Step 2: Archetype-Specific Base Solid Construction
-    if is_sphere:
-        is_hemi = "半球" in desc
-        r_val = max(2.0, radius)
-        d_val = r_val * 2.0
-        eff_wall = wall_t if (has_hollow and wall_t > 0) else (max(1.5, r_val - inner_d / 2.0) if (has_hollow and 0 < inner_d < d_val) else 0.0)
-        warnings.append("SolidWorks 工具栏里没有现成的『画球按钮』！标准画法是画一个闭合半圆（D字形）用『旋转凸台 360°』生成——千万不要画整圆去旋转，整圆跨越旋转轴两侧会报自相交错误！")
-        if is_hemi:
-            steps.append({
-                "step": len(steps) + 1,
-                "phase": "回转成球",
-                "title": f"画 90° 四分之一扇形并旋转 360° 生成半球（R{r_val:g} / Ø{d_val:g} mm）",
-                "menu": "前视基准面草图 → 特征 → 旋转凸台/基体",
-                "shortcut": "旋转角度 360°",
-                "detail": (
-                    f"1. 选『前视基准面』进入草图，从原点向上画竖直中心线（旋转轴）；\n"
-                    f"2. 从 `(0, {r_val:g})` 到 `({r_val:g}, 0)` 以原点为圆心画 90° 圆弧，再用两条直线连回原点封成扇形（全黑完全定义）；\n"
-                    "3. 点击『特征 → 旋转凸台/基体』，旋转 360° 打勾即得标准半球！"
-                ),
-            })
-        else:
-            hollow_note = f"\n4. 空心球壳：再点『特征 → 抽壳』填壁厚 {eff_wall:g} mm（不选任何移除面，直接打勾即得封闭空心球；或在草图画内外双半圆环直接旋转）！" if eff_wall > 0 else ""
-            steps.append({
-                "step": len(steps) + 1,
-                "phase": "回转成球",
-                "title": f"画闭合半圆（D字轮廓）旋转 360° 生成标准球体（半径 R{r_val:g} / 直径 Ø{d_val:g} mm）",
-                "menu": "前视基准面草图 → 中心线 + 半圆弧 → 特征 → 旋转凸台/基体",
-                "shortcut": "切勿用整圆旋转",
-                "detail": (
-                    f"1. 选『前视基准面』进入草图，过原点画一根竖直『中心线』作为旋转轴；\n"
-                    f"2. 最快画半圆法：以原点画直径 Ø{d_val:g} mm 的圆 → 画一条竖直实线穿过原点把圆一分为二 → 用『剪裁实体（强劲剪裁）』划掉左半边圆弧，只留右半边闭合 D 字形；\n"
-                    f"3. 点击『特征 → 旋转凸台/基体』，旋转轴选刚才的竖直中心线，角度 360° 打勾即成完美圆球！{hollow_note}"
-                ),
-            })
-        live_builder = {
-            "kind": "sphere",
-            "radius": r_val,
-            "hemisphere": is_hemi,
-            "wall": round(eff_wall, 2) if eff_wall > 0 else 0.0,
-        }
-        length = width = d_val
-        height = r_val if is_hemi else d_val
-
-    elif is_torus:
-        tube_d = _extract_number(r"(?:管径|截面直径|线径|粗)\s*[øØ]?\s*(\d+(?:\.\d+)?)", desc, max(4.0, round(radius * 0.35, 1)))
-        major_r = max(tube_d * 0.8, radius)
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "回转成环",
-            "title": f"偏心小圆绕中心轴旋转 360° 生成圆环（环中心半径 R{major_r:g} · 截面直径 Ø{tube_d:g}）",
-            "menu": "前视基准面草图 → 特征 → 旋转凸台/基体",
-            "shortcut": "旋转轴与圆分离",
-            "detail": (
-                "1. 选『前视基准面』，过原点画一根竖直『中心线』作为旋转中心轴；\n"
-                f"2. 在中心线右侧画一个小圆，标小圆直径 Ø{tube_d:g} mm，标小圆圆心到竖直中心线的水平距离为 {major_r:g} mm（并给圆心与原点添加『水平』几何关系使草图全黑）；\n"
-                "3. 点『特征 → 旋转凸台/基体』，选竖直中心线旋转 360° 即得圆环！"
-            ),
-        })
-        live_builder = {"kind": "torus", "major_r": major_r, "tube_d": tube_d}
-        length = width = round((major_r + tube_d / 2.0) * 2.0, 1)
-        height = tube_d
-
-    elif is_cone:
-        r_bot = max(4.0, radius)
-        r_top = max(0.0, top_d / 2.0) if ("圆台" in desc or "漏斗" in desc or top_d > 0) else 0.0
-        h_cone = max(8.0, height if re.search(r"高\s*\d", desc) else r_bot * 1.5)
-        shape_word = f"直角梯形（下底半径 {r_bot:g}、上底半径 {r_top:g}、高 {h_cone:g}）" if r_top > 0 else f"直角三角形（底边半径 {r_bot:g}、高 {h_cone:g}）"
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "回转成锥",
-            "title": f"画{('圆台半截面' if r_top > 0 else '直角三角形')}旋转 360° 生成{('圆台' if r_top > 0 else '圆锥')}",
-            "menu": "前视基准面草图 → 特征 → 旋转凸台/基体",
-            "shortcut": "单侧闭合截面旋转",
-            "detail": (
-                "1. 选『前视基准面』，过原点向上画竖直『中心线』作为旋转轴；\n"
-                f"2. 用直线工具紧贴中心线右侧画出闭合 {shape_word}；\n"
-                "3. 点『特征 → 旋转凸台/基体』旋转 360° 一次成型！"
-            ),
-        })
-        live_builder = {"kind": "cone", "bottom_r": r_bot, "top_r": r_top, "height": h_cone}
-        length = width = r_bot * 2.0
-        height = h_cone
-
-    elif is_cylinder:
-        d_out = max(6.0, outer_d)
-        h_cyl = thickness if ("圆盘" in desc or "圆饼" in desc) and re.search(r"厚\s*\d", desc) else (
-            length if ("管" in desc or "棒" in desc or "杆" in desc) and re.search(r"长\s*\d", desc) and not re.search(r"高\s*\d", desc) else height
-        )
-        h_cyl = max(3.0, h_cyl)
-        d_in = inner_d if (0 < inner_d < d_out) else (d_out - 2.0 * wall_t if (0 < wall_t < d_out / 2.0) else (round(d_out * 0.6, 1) if ("管" in desc or "空心" in desc or "套筒" in desc) else 0.0))
-        if d_in > 0:
-            steps.append({
-                "step": len(steps) + 1,
-                "phase": "主基体",
-                "title": f"同心双圆一次拉伸生成空心圆管（外径 Ø{d_out:g} · 内径 Ø{d_in:g} · 高 {h_cyl:g} mm）",
-                "menu": "上视基准面画同心双圆 → 特征 → 拉伸凸台/基体",
-                "shortcut": "双圆同草图免二次切除",
-                "detail": (
-                    f"1. 选『上视基准面』进入草图，以坐标原点为圆心连续画两个同心圆，分别标外径 Ø{d_out:g} mm 和内径 Ø{d_in:g} mm；\n"
-                    f"2. 直接点『特征 → 拉伸凸台/基体』，深度填 {h_cyl:g} mm（推荐选『两侧对称』）打勾一步出管，连第二次拉伸切除都省了！"
-                ),
-            })
-        else:
-            steps.append({
-                "step": len(steps) + 1,
-                "phase": "主基体",
-                "title": f"以原点画圆拉伸生成实心圆柱（直径 Ø{d_out:g} · 高 {h_cyl:g} mm）",
-                "menu": "上视基准面画圆 → 特征 → 拉伸凸台/基体",
-                "shortcut": "原点定圆心一步全黑",
-                "detail": (
-                    f"1. 选『上视基准面』进入草图，点『圆』工具，圆心直接点在红色坐标原点上，智能尺寸标直径 Ø{d_out:g} mm；\n"
-                    f"2. 点『特征 → 拉伸凸台/基体』，深度填 {h_cyl:g} mm 打勾完成。"
-                ),
-            })
-        live_builder = {"kind": "cylinder", "outer_d": d_out, "inner_d": d_in, "height": h_cyl}
-        length = width = d_out
-        height = h_cyl
-
-    elif is_cube:
-        a_val = max(5.0, side_len)
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"用中心矩形 + 相等约束拉伸正方体（{a_val:g} × {a_val:g} × {a_val:g} mm）",
-            "menu": "上视基准面 → 中心矩形 → 特征 → 拉伸凸台/基体（两侧对称）",
-            "shortcut": "相邻边加『相等』约束",
-            "detail": (
-                f"1. 选『上视基准面』，用『中心矩形』以原点为中心拉出正方形，按住 Ctrl 选中相邻两条边添加**相等**几何关系，只需标一个边长 {a_val:g} mm 即可全黑；\n"
-                f"2. 点『特征 → 拉伸凸台/基体』，选『两侧对称』深度填 {a_val:g} mm 打勾。"
-            ),
-        })
-        live_builder = {"kind": "cube", "side": a_val}
-        length = width = height = a_val
-
-    elif is_polygon:
-        sides = 8 if "八" in desc else (5 if "五" in desc else (3 if "三" in desc else 6))
-        across_flats = width if re.search(r"(?:对边|宽)\s*\d", desc) else (outer_d if outer_d > 0 else 30.0)
-        h_prism = thickness if re.search(r"厚\s*\d", desc) else (height if re.search(r"高\s*\d", desc) else round(across_flats * 0.55, 1))
-        bore_p = inner_d if (0 < inner_d < across_flats * 0.85) else (round(across_flats * 0.5, 1) if "螺母" in desc else 0.0)
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"用草图「多边形」工具一键绘制正 {sides} 棱柱（对边/外径 {across_flats:g} · 厚 {h_prism:g} mm）",
-            "menu": "上视基准面 → 草图『多边形 (Polygon)』→ 特征 → 拉伸凸台/基体",
-            "shortcut": "勾选内切圆标对边宽",
-            "detail": (
-                f"1. 选『上视基准面』，点击草图工具栏里的**多边形**图标，左侧参数边数填 `{sides}`，勾选『内切圆』；\n"
-                f"2. 点原点拉出正多边形，把其中一条边设为『水平』防止歪斜，智能尺寸标内切圆直径（即扳手对边宽度）为 {across_flats:g} mm；"
-                + (f"\n3. 同草图以原点再画一个 Ø{bore_p:g} mm 的中心圆，拉伸 {h_prism:g} mm 一步做出带中心孔的六角螺母坯！" if bore_p > 0 else f"\n3. 点『特征 → 拉伸凸台/基体』拉伸 {h_prism:g} mm 完成。")
-            ),
-        })
-        live_builder = {"kind": "polygon", "sides": sides, "across_flats": across_flats, "height": h_prism, "bore_d": bore_p}
-        length = width = across_flats
-        height = h_prism
-
-    elif is_sweep:
-        pipe_od = max(6.0, outer_d if explicit_d > 0 else 24.0)
-        bend_r = max(pipe_od * 1.2, _extract_number(r"(?:转弯半径|弯曲半径|弯头半径)\s*[rR]?\s*(\d+(?:\.\d+)?)", desc, 40.0))
-        p_wall = wall_t if wall_t > 0 else 2.0
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"先画带 R{bend_r:g} 圆角的路径线，再用「圆形轮廓扫描」一步生成 90° 弯管",
-            "menu": "前视基准面画路径 → 特征 → 扫描（勾选圆形轮廓 Ø" + f"{pipe_od:g}）",
-            "shortcut": "免画截面圆神技",
-            "detail": (
-                f"1. 选『前视基准面』进入草图，从原点画两段互相垂直的直线，用『草图圆角』把拐角倒成 R{bend_r:g} mm，退出草图作为【路径】；\n"
-                f"2. 点『特征 → 扫描』，直接勾选**圆形轮廓**（免建垂直基准面画圆！），直径填 {pipe_od:g} mm，勾选**薄壁特征**填壁厚 {p_wall:g} mm 打勾即成！"
-            ),
-        })
-        live_builder = {"kind": "swept_pipe", "pipe_od": pipe_od, "bend_r": bend_r, "wall": p_wall}
-
-    elif is_shaft:
-        total_l = max(40.0, length if length != 80.0 else _extract_number(r"总长\s*(\d+(?:\.\d+)?)", desc, 85.0))
-        d_mid = max(12.0, boss_d if "中段" in desc else 22.0)
-        d_end = max(8.0, _extract_number(r"左段直径\s*(\d+(?:\.\d+)?)", desc, round(d_mid * 0.65, 1)))
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"用「旋转凸台」一次性画出全部阶梯轴段（总长 {total_l:g} · 中段 Ø{d_mid:g} · 轴端 Ø{d_end:g}）",
-            "menu": "前视基准面草图 → 特征 → 旋转凸台/基体",
-            "shortcut": "过中心线标直径 Ø",
-            "detail": (
-                "1. 选『前视基准面』，先过原点画一根水平『中心线』作为旋转轴；\n"
-                "2. 只在中心线上半边用直线一笔画出阶梯轮廓（左低、中高、右低），底部贴住中心线封闭；\n"
-                "3. 标尺寸技巧：点阶梯外缘线再点中心线，把鼠标移到中心线**另一侧**点左键，可直接标**直径 Ø** 而不用心算除以 2！\n"
-                "4. 点『特征 → 旋转凸台/基体』旋转 360° 一次成型。"
-            ),
-        })
-        live_builder = {"kind": "step_shaft", "total_length": total_l, "end_d": d_end, "mid_d": d_mid}
-
-    elif is_u_channel or is_t_bracket:
-        kind_ut = "u_channel" if is_u_channel else "t_bracket"
-        label_ut = "U 型凹槽截面" if is_u_channel else "T 型横竖截面"
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"在侧面一次画出 {label_ut} 并两侧对称拉伸（{length:g}×{width:g}×高{height:g}）",
-            "menu": "右视基准面草图 → 特征 → 拉伸凸台/基体（两侧对称）",
-            "shortcut": "截面一次成型",
-            "detail": (
-                f"1. 选『右视基准面』进入草图，用直线工具一次画出闭合的 {label_ut}，标好总宽、总高与壁厚 {thickness:g} mm；\n"
-                f"2. 点『特征 → 拉伸凸台/基体』，方向选『两侧对称』，拉伸长度填 {length:g} mm 打勾一步成型！"
-            ),
-        })
-        live_builder = {"kind": kind_ut, "length": length, "width": width, "height": max(20.0, height), "thickness": min(thickness, 15.0)}
-
-    elif is_flange:
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"绘制法兰底盘与中心凸台（外径 Ø{outer_d:.0f} + 凸台 Ø{boss_d:.0f}）",
-            "menu": "上视基准面草图 → 特征 → 拉伸凸台/基体",
-            "shortcut": "智能尺寸 D",
-            "detail": (
-                f"1. 选『上视基准面』，以坐标原点为圆心画圆，标直径 Ø{outer_d:.1f} mm，向上拉伸 {thickness:.1f} mm 作为法兰底盘；\n"
-                f"2. 点选底盘顶面 → 新建草图 → 以原点画 Ø{boss_d:.1f} mm 的圆，向上拉伸至总高 {max(thickness + 8.0, height):.1f} mm；\n"
-                f"3. 在顶面以原点画内孔圆 Ø{max(6.0, inner_d if inner_d > 0 else 20.0):.1f} mm →『特征 → 拉伸切除』选**完全贯穿**。"
-            ),
-        })
-        eff_bore = inner_d if inner_d > 0 else 20.0
-        live_builder = {
-            "kind": "flange",
-            "flange_od": outer_d,
-            "flange_t": thickness,
-            "boss_od": boss_d,
-            "total_h": max(thickness + 8.0, height),
-            "bore_id": min(eff_bore, boss_d - 6.0),
-            "hole_d": round(screw_m + 0.5, 1),
-            "hole_count": max(3, min(12, hole_count)),
-        }
-
-    elif is_l_bracket:
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"在侧面一次画出 L 型截面并「两侧对称拉伸」（{length:.0f}×{height:.0f}×宽{width:.0f}）",
-            "menu": "右视基准面草图 → 特征 → 拉伸凸台/基体（方向：两侧对称）",
-            "shortcut": "两侧对称 Mid Plane",
-            "detail": (
-                f"1. 选『右视基准面』进入草图，从原点出发用直线工具一笔画一个 L 形闭合轮廓；\n"
-                f"2. 标底边总长 {length:.1f} mm、竖边总高 {height:.1f} mm、两处板厚均为 {thickness:.1f} mm；\n"
-                f"3. 点『特征 → 拉伸凸台/基体』，终止条件选**两侧对称**，深度填宽度 {width:.1f} mm——右视基准面正好卡在正中央，下一步画加强筋无需新建基准面！"
-            ),
-        })
-        live_builder = {
-            "kind": "l_bracket",
-            "length": length,
-            "width": width,
-            "height": max(25.0, height),
-            "thickness": min(thickness, 15.0),
-            "hole_d": round(screw_m + 0.5, 1),
-            "fillet_r": fillet_r if has_fillet else 0.0,
-        }
-
-    elif is_shell_box:
-        eff_wall_box = wall_t if wall_t > 0 else 2.5
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"用「中心矩形」拉伸实心盒体毛坯（{length:.0f}×{width:.0f}×{height:.0f}）",
-            "menu": "上视基准面 → 中心矩形 → 特征 → 拉伸凸台/基体",
-            "shortcut": "中心矩形自动对称",
-            "detail": (
-                f"1. 选『上视基准面』，选**中心矩形**点坐标原点拉开画矩形；\n"
-                f"2. 标长 {length:.1f} mm、宽 {width:.1f} mm，向上拉伸高度 {height:.1f} mm 先做成实心块。"
-            ),
-        })
-        if has_fillet:
-            warnings.append("检测到同时包含『圆角』与『抽壳掏空』：已自动将外壁四角大圆角排在抽壳之前——这样抽壳后盒子内壁也会自动拥有均匀等壁厚的圆角！")
-            steps.append({
-                "step": len(steps) + 1,
-                "phase": "外形圆角",
-                "title": f"抽壳前先倒四角竖直外圆角（R{fillet_r:.1f}）",
-                "menu": "特征 → 圆角（恒定大小圆角）",
-                "shortcut": "先外圆角后抽壳",
-                "detail": f"选中实心块四条竖直侧棱，设半径 R{fillet_r:.1f} mm 打勾。下一步抽壳时内腔会自动生成同心等壁厚圆角！",
-            })
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "薄壁抽壳",
-            "title": f"使用「抽壳」一键掏空成均匀薄壁盒（壁厚 {eff_wall_box:.1f} mm）",
-            "menu": "特征 → 抽壳 (Shell)",
-            "shortcut": "点选要开口的顶面",
-            "detail": (
-                f"1. 点击『特征 → 抽壳』，厚度填 {eff_wall_box:.1f} mm；\n"
-                "2. 在蓝色『要移除的面』框里点击盒子的**顶面**，勾选『显示预览』确认朝内抽壳后打勾。"
-            ),
-        })
-        live_builder = {
-            "kind": "hollow_box",
-            "length": length,
-            "width": width,
-            "height": max(15.0, height),
-            "wall": min(eff_wall_box, min(length, width) * 0.2),
-            "fillet_r": fillet_r if has_fillet else 4.0,
-        }
-
-    else:
-        # Rectangular block / mounting plate (use height if specified without thickness)
-        eff_h = height if (re.search(r"高\s*\d", desc) and not re.search(r"厚\s*\d", desc)) else thickness
-        bore = inner_d if ("中间" in desc or "中心" in desc) and inner_d > 0 else 0.0
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "主基体",
-            "title": f"用「中心矩形」拉伸矩形基体（{length:g}×{width:g}×{eff_h:g} mm）",
-            "menu": "上视基准面 → 中心矩形 → 特征 → 拉伸凸台/基体",
-            "shortcut": "原点锁中心",
-            "detail": (
-                f"1. 选『上视基准面』进入草图，用**中心矩形**点坐标原点拉出矩形，标长 {length:.1f} mm、宽 {width:.1f} mm；\n"
-                f"2. 点『特征 → 拉伸凸台/基体』，深度填 {eff_h:.1f} mm 打勾。"
-            ),
-        })
-        if bore > 0:
-            steps.append({
-                "step": len(steps) + 1,
-                "phase": "主孔切除",
-                "title": f"切除中心大圆孔（Ø{bore:.1f} mm）",
-                "menu": "选中板顶面 → 草图画圆 → 特征 → 拉伸切除（完全贯穿）",
-                "shortcut": "完全贯穿 Through All",
-                "detail": f"点顶面新建草图，以原点为圆心画 Ø{bore:.1f} mm 圆，『拉伸切除』终止条件选**完全贯穿**。",
-            })
-        live_builder = {
-            "kind": "plate",
-            "length": length,
-            "width": width,
-            "thickness": eff_h,
-            "center_bore": bore,
-            "hole_d": round(screw_m + 0.5, 1) if has_holes else 0.0,
-            "chamfer": chamfer_c if has_chamfer else 0.0,
-        }
-
-    # Step 2: Rib / Secondary Boss
-    if has_rib:
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "加强结构",
-            "title": "用专属「筋 (Rib)」工具一笔生成三角形加强筋（免画封闭三角形！）",
-            "menu": "右视基准面（中截面）画单根斜线 → 特征 → 筋 (Rib)",
-            "shortcut": "只需画 1 根斜线",
-            "detail": (
-                "★ 90% 新手不知道的省力神技：画加强筋**不需要画封闭三角形**！\n"
-                "1. 直接选穿过零件正中间的基准面进入草图，只画**一根连接竖板内壁与底板顶面的斜线**，标好两端距离；\n"
-                f"2. 点『特征 → 筋』，厚度选『两侧对称』填 {max(3.0, round(thickness * 0.8, 1))} mm，确保灰色材质箭头指向L形内拐角，打勾自动贴合两面生成完美加强筋！"
-            ),
-        })
-
-    # Step 3: Slots / Keyways / Cutouts
-    if has_slot:
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "开槽/接口",
-            "title": "使用「直槽口」或「中心矩形」完成开槽/接口切除",
-            "menu": "选中目标平面（或切平面）→ 草图『直槽口』→ 特征 → 拉伸切除",
-            "shortcut": "直槽口工具",
-            "detail": (
-                "• 侧面矩形接口/窗口：直接点击侧面新建草图，画中心矩形标好宽高与离底边距离 →『拉伸切除』选**成形到下一面**（只切穿这一侧壁，不会误伤对面侧壁！）；\n"
-                "• 轴上平键槽：新建一个与外圆柱面相切（或平行于前视面偏移半径）的『参考几何体 → 基准面』，用草图『中心点直槽口』一笔画出圆头键槽，向内拉伸切除槽深。"
-            ),
-        })
-
-    # Step 4: Standard Holes & Patterning
-    if has_holes:
-        hole_kind_txt = (
-            f"国标 GB 内六角圆柱头螺钉沉头孔 M{screw_m:g}"
-            if has_counterbore
-            else (f"国标 GB 螺纹孔（攻丝）M{screw_m:g}" if has_threaded else f"国标螺钉间隙通孔 M{screw_m:g}（推荐画 Ø{screw_m + 0.5:.1f} mm，3D打印建议 Ø{screw_m + 0.4:.1f}~{screw_m + 0.5:.1f} mm）")
-        )
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "标准孔系",
-            "title": f"用「异形孔向导」一步打出标准 {hole_kind_txt}",
-            "menu": "特征 → 异形孔向导 (Hole Wizard) → 选『类型』再切到『位置』选项卡点孔心",
-            "shortcut": "免查国标沉头尺寸",
-            "detail": (
-                f"1. 点『特征 → 异形孔向导』，标准选 `GB`，类型选对应沉头孔/螺纹孔/直孔，大小选 `M{screw_m:g}`，终止条件选『完全贯穿』；\n"
-                "2. 切换到顶部第二个选项卡**『位置』** → 点击要打孔的平面 → 点一下放置第 1 个孔心（若要打多个对称孔，可先画一个虚线构造矩形，把 4 个孔心点在构造矩形四个顶点上，一键全约束！）。"
-            ),
-        })
-
-    if has_circular_pat:
-        warnings.append("经验法则：做一圈均布孔时，尽量先只打 1 个孔，再用三维『特征 → 圆周阵列』复制，比在草图里阵列更容易修改孔数且更不易丢失约束。")
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "特征阵列",
-            "title": f"使用三维「圆周阵列」一键均布 {hole_count} 个特征",
-            "menu": "特征 → 线性阵列下方小箭头 → 圆周阵列",
-            "shortcut": "勾选等间距 360°",
-            "detail": (
-                f"1.『方向 1』旋转轴直接点击法兰/圆柱的**外圆柱面**（无需专门显示临时轴！）；\n"
-                f"2. 勾选『等间距』（360°），数量填 `{hole_count}`；\n"
-                "3. 在『特征和面』框里点选上一步打好的那个孔，打勾即刻均布一圈！"
-            ),
-        })
-    elif has_mirror:
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "对称镜像",
-            "title": "利用中心基准面「镜像」对称特征",
-            "menu": "特征 → 镜像 (Mirror)",
-            "shortcut": "选前视/右视作镜像面",
-            "detail": "因为第 1 步把原点放在了零件中心，直接选『前视基准面』或『右视基准面』作为镜像面，点选一侧特征即可精准镜像到另一侧。",
-        })
-
-    # Step 5: Finishing Fillets & Chamfers LAST!
-    if (has_fillet and not is_shell_box) or has_chamfer:
-        warnings.append("建模黄金顺序已应用：修饰性的『圆角 / 倒角』已自动排在最后一步——避免过早倒角吃掉直角边线，导致中间测距、打孔或画筋找不到参考边。")
-        fin_parts = []
-        if has_fillet and not is_shell_box:
-            fin_parts.append(f"• 圆角：点『特征 → 圆角』，半径填 R{fillet_r:.1f} mm，一次性框选或点选同半径棱边（开启『切线延伸』可自动连选整圈顺滑边线）")
-        if has_chamfer:
-            fin_parts.append(f"• 倒角：点『特征 → 圆角下方箭头 → 倒角』，选距离-距离 45° 填 {chamfer_c:.1f} mm，点选外缘或孔口边线去毛刺")
-        steps.append({
-            "step": len(steps) + 1,
-            "phase": "细节收尾",
-            "title": "最后统一添加修饰圆角 / 倒角",
-            "menu": "特征 → 圆角 / 倒角",
-            "shortcut": "最后做防丢基准边",
-            "detail": "\n".join(fin_parts),
-        })
-
-    # Final Step: Material & Rebuild Verification
-    steps.append({
-        "step": len(steps) + 1,
-        "phase": "完工体检",
-        "title": "赋材质、按 Ctrl+Q 强制完整重建并用 Rockbell 体检",
-        "menu": "左侧特征树右键『材质』→ 按 Ctrl + Q → 回到 Rockbell 点『刷新模型』",
-        "shortcut": "Ctrl + Q 完整重建",
-        "detail": "检查左侧特征树里所有草图名字前面都没有 `(-)` 负号，即可保存并在本工作台一键导出 STEP/STL 或纯净四视图！",
-    })
-
-    return {
-        "input_description": desc,
-        "extracted_params": {
-            "length_mm": length,
-            "width_mm": width,
-            "height_mm": height,
-            "thickness_mm": thickness,
-            "outer_d_mm": outer_d,
-            "inner_d_mm": inner_d,
-            "screw_m": f"M{screw_m:g}",
-            "hole_count": hole_count,
-        },
-        "order_tips": warnings,
-        "steps": steps,
-        "live_builder": live_builder,
-    }
-
-
-# ============================================================================
-# 1B. Incremental Follow-Up Step Parser ("在第一步已画好的模型上继续画第2、3步")
-# ============================================================================
 INCREMENTAL_STEP_TEMPLATES: List[Dict[str, Any]] = [
     {
         "id": "inc_corner_fillet",
@@ -630,12 +60,12 @@ INCREMENTAL_STEP_TEMPLATES: List[Dict[str, Any]] = [
     },
     {
         "id": "inc_edge_chamfer",
-        "label": "第2步示例：顶面外边缘/孔口倒斜角",
+        "label": "第2步示例：顶面外边缘倒45度斜角",
         "prompt": "把当前模型顶面外边缘倒2mm的45度倒角",
     },
     {
         "id": "inc_shell_hollow",
-        "label": "第2步示例：顶面开口抽壳掏空",
+        "label": "第2步示例：底面或顶面开口抽壳掏空",
         "prompt": "把当前模型从顶面开口抽壳掏空，壁厚2.5mm",
     },
     {
@@ -644,9 +74,14 @@ INCREMENTAL_STEP_TEMPLATES: List[Dict[str, Any]] = [
         "prompt": "在当前模型正中间上下打一个直径16的贯穿圆孔",
     },
     {
+        "id": "inc_obround_slot",
+        "label": "第2步示例：挖腰型长圆调节孔",
+        "prompt": "在当前模型中间挖一个总长36宽10的贯穿腰型孔",
+    },
+    {
         "id": "inc_top_cyl",
-        "label": "第2步示例：顶部叠加圆柱凸台/手柄",
-        "prompt": "在当前模型顶部往上长一个直径20高30的圆柱凸台",
+        "label": "第2步示例：顶部叠加圆柱凸台",
+        "prompt": "在当前模型顶部往上长一个直径24高30的圆柱凸台",
     },
     {
         "id": "inc_bottom_base",
@@ -661,252 +96,1843 @@ INCREMENTAL_STEP_TEMPLATES: List[Dict[str, Any]] = [
 ]
 
 
-def parse_incremental_step(description: str) -> Dict[str, Any]:
-    """Parse a follow-up incremental modeling command to be stacked onto the CURRENT active 3D part."""
-    desc = (description or "").strip()
-    if not desc:
-        desc = INCREMENTAL_STEP_TEMPLATES[0]["prompt"]
-    low = desc.lower()
+# ============================================================================
+# 2. Colloquial Dimension & Coordinate Parsing Utilities
+# ============================================================================
+def _split_main_and_parens(text: str) -> Tuple[str, str]:
+    """Separate explanatory parentheticals '（...）' / '(...)' so remarks like '（顺着140方向）'
+    or '（按原来80乘80方块的中心算）' never pollute primary dimensions, while remaining queryable."""
+    parens = " ； ".join(re.findall(r"[（(]([^）)]*)[）)]", text or ""))
+    main = re.sub(r"[（(][^）)]*[）)]", " ", text or "")
+    # Also strip directional reference numbers like "顺着140长度方向" / "前后50宽方向" / "在80宽的侧壁" / "直径36那段"
+    return main, parens
 
+
+def _strip_reference_context_numbers(text: str) -> str:
+    """Remove numbers that refer to an EXISTING part's face/segment rather than the NEW feature's own size."""
+    s = text
+    # e.g. "顺着140方向", "顺着150长度方向", "前后50宽方向", "前后40方向"
+    s = re.sub(r"(?:顺着|沿着|沿|前后|左右|上下)\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*(?:长度|宽度|厚度|高|长|宽|厚)?\s*方向", " ", s)
+    # e.g. "在最右边那面80宽的侧壁", "右边那个80乘50的完整侧面上", "中间那片10毫米厚的竖腹板上", "那两条12毫米宽底板耳朵上"
+    s = re.sub(r"(?:那面|那个|那块|那片|那圈|那两条|那段|原来)\s*\d+(?:\.\d+)?(?:\s*(?:乘|[*x×])\s*\d+(?:\.\d+)?)?\s*(?:毫米|mm)?\s*(?:宽|长|厚|高)?(?:的)?\s*(?:完整)?(?:侧壁|侧面|方块|底盘|大圆盘|竖腹板|腹板|翼板|底板耳朵|耳朵|方疙瘩|方凸台|平台|连杆板|板)", " ", s)
+    # e.g. "在直径30那段细轴", "直径36那段轴", "中间50粗的大轴肩", "直径36那头", "上面那段直径28的圆柱外表面"
+    s = re.sub(r"(?:在)?(?:上面那段)?(?:外径|直径)?\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?(?:粗)?(?:的)?(?:那段|那头|那截|圆柱外表面)(?:细轴|粗轴|大轴肩|轴肩|圆柱|轴)?", " ", s)
+    # Strip explanatory/purpose/remainder tails so they never trigger spurious actions or pollute dimensions!
+    s = re.sub(r"(?:留出|用来|(?:这样)?(?:刚好|正好)|(?:中间)?剩下一层|千万别|别伤到|别留)[^，,；;。]*", " ", s)
+    s = re.sub(r"穿过[^，,；;。]{0,8}缝", " ", s)
+    return s
+
+_HAS_THICK_RE = re.compile(r"厚(?:度)?\s*\d|\d+\s*(?:毫米|mm)?厚")
+
+
+def _extract_number(pattern: str, text: str, default: float) -> float:
+    m = re.search(pattern, text, re.IGNORECASE)
+    if m:
+        try:
+            return float(m.group(1))
+        except Exception:
+            pass
+    return default
+
+
+def _bdim(text: str, kw_pat: str, default: float = 0.0) -> float:
+    """Bidirectional dimension extractor: matches BOTH '半径30' / '厚10毫米' AND '10毫米厚的...' / '16的洞'."""
+    m1 = re.search(
+        rf"(?:{kw_pat})\s*(?:为|是|都?留|统一留|大概|约|=|:|：)?\s*[øØΦrRdDcC]?\s*(\d+(?:\.\d+)?)\s*(cm|厘米|公分|mm|毫米)?",
+        text,
+        re.IGNORECASE,
+    )
+    if m1:
+        val = float(m1.group(1))
+        unit = (m1.group(2) or "").lower()
+        return val * 10.0 if unit in ("cm", "厘米", "公分") else val
+
+    m2 = re.search(
+        rf"(\d+(?:\.\d+)?)\s*(cm|厘米|公分|mm|毫米)?\s*(?:的|厚|宽|长|高|深)?\s*(?:的)?\s*(?:{kw_pat})",
+        text,
+        re.IGNORECASE,
+    )
+    if m2:
+        val = float(m2.group(1))
+        unit = (m2.group(2) or "").lower()
+        return val * 10.0 if unit in ("cm", "厘米", "公分") else val
+    return default
+
+
+def _parse_xyz_shorthand(text: str) -> Optional[Tuple[float, float, Optional[float]]]:
+    """Match '120*60*12', '120×60×12', '120乘60乘12', or '80乘80'."""
+    m3 = re.search(
+        r"(\d+(?:\.\d+)?)\s*(?:[*x×]|乘以?)\s*(\d+(?:\.\d+)?)\s*(?:[*x×]|乘以?)\s*(\d+(?:\.\d+)?)",
+        text,
+        re.IGNORECASE,
+    )
+    if m3:
+        return float(m3.group(1)), float(m3.group(2)), float(m3.group(3))
+    m2 = re.search(r"(\d+(?:\.\d+)?)\s*(?:[*x×]|乘以?)\s*(\d+(?:\.\d+)?)", text, re.IGNORECASE)
+    if m2:
+        return float(m2.group(1)), float(m2.group(2)), None
+    return None
+
+
+def _extract_explicit_axis_dims(text: str) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+    """Extract axis-qualified dimensions ('左右长/宽 64', '前后长/宽/厚 20', '上下高/往上升高 40') -> (X, Z, Y)."""
+    dx = dz = dy = None
+    mx = re.search(r"左右(?:总)?(?:也是)?\s*(?:长|宽|厚)?\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:长|宽|厚)?", text)
+    if mx and not any(k in text[max(0, mx.start()-4):mx.end()+4] for k in ("离左右", "偏离", "间距", "各")):
+        dx = float(mx.group(1))
+    mz = re.search(r"前后(?:顺着[^，,]*?方向)?(?:总)?(?:也是)?\s*(?:长|宽|厚)?\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:长|宽|厚)?", text)
+    if mz and not any(k in text[max(0, mz.start()-4):mz.end()+4] for k in ("离前后", "相距", "间距", "各")):
+        dz = float(mz.group(1))
+    my = re.search(r"(?:上下(?:总)?高|往上升高?|往上长出?高?)\s*(\d+(?:\.\d+)?)", text)
+    if my:
+        dy = float(my.group(1))
+    return dx, dz, dy
+
+
+_BASE_SOLID_NOUNS = (
+    "球", "半球", "圆锥", "圆台", "锥", "漏斗", "圆环", "甜甜圈", "o型圈", "胶圈",
+    "圆柱", "圆棒", "圆杆", "圆棍", "柱子", "圆饼", "圆盘", "圆管", "管子", "圆筒", "套筒", "主管",
+    "正方体", "立方体", "方块", "方铁块", "方柱", "长方体", "长方板", "扁平钢板", "钢板", "铝板",
+    "底板", "垫板", "滑板", "板子", "板", "底座", "台子", "叉头", "毛坯", "阀块", "分流块", "块",
+    "六角", "六边形", "六棱柱", "螺母", "八角", "八棱柱", "五边形", "三棱柱", "多边形", "多棱柱",
+    "五角星", "六角星", "星形", "齿轮", "直齿轮", "齿盘",
+    "哑铃", "葫芦", "阶梯轴", "传动轴", "阶梯圆轴", "定位轴肩",
+    "弯管", "弹簧", "十字", "工字", "h型", "h形", "u型", "u形", "凹槽", "槽钢",
+    "t型", "t形", "丁字", "l型", "l形", "角铁", "角码", "直角支架", "支架", "安装架",
+    "梯形", "燕尾", "楔形", "斜坡块", "三角块", "半圆柱", "拱门", "拱形", "d型轴",
+    "法兰", "端盖", "轴套", "夹持座", "外壳", "盒子", "盒盖", "收纳盒", "壳体", "防护壳",
+    "轮坯", "皮带轮", "带轮", "工作台", "转台", "连杆", "摇臂", "曲柄", "拨叉", "散热器",
+)
+
+_ACTION_VERBS = (
+    "磨成", "磨个", "磨圆", "磨一圈", "磨一个", "倒成", "倒个", "倒一圈", "倒一个", "倒圆", "倒角",
+    "削出", "削一圈", "削一个", "削个", "削成", "削掉", "削平",
+    "掀开", "抽壳", "掏空", "挖空", "掏一个", "掏个", "浅浅掏", "浅掏", "掏一圈", "掏穿",
+    "捅穿", "打穿", "打通", "打一个", "打个", "打4", "打6", "打8", "打3", "打2", "均匀打", "各打", "一字排开打", "对穿",
+    "钻一个", "钻个", "钻一条", "钻压力", "往里钻", "往上钻", "往下钻",
+    "挖一条", "挖一个", "挖个", "挖掉", "挖穿", "挖宽",
+    "切掉", "切一个", "切个", "切宽", "切出", "切通", "拉一条", "拉通", "车一圈", "车掉", "车个", "车出", "铣穿", "啃进去",
+    "开一排", "开两条", "开一条", "开个", "开一个", "开槽", "扩一圈", "扩一个", "扩直径",
+    "往上立", "立起", "立一根", "立一块", "一直立", "长出一根", "长出一个", "长出一段", "长出一块", "长出4", "长出",
+    "鼓出来", "鼓起", "凸出一圈", "凸出", "接出去", "接一根", "接一段",
+    "加一块", "加一个", "加两块", "加厚", "加外径", "各焊", "各贴", "连着",
+)
+
+_INCREMENTAL_KEYWORDS = _ACTION_VERBS + (
+    "圆角", "斜角", "去毛刺", "通孔", "盲孔", "盲坑", "沉头孔", "台阶沉孔", "沉孔", "安装眼", "圆洞", "销轴孔", "顶杆孔", "侧锁孔",
+    "腰型孔", "腰形孔", "腰型通孔", "腰型槽", "腰形减重", "腰形长圆", "长圆孔", "长圆槽", "跑道孔",
+    "键槽", "平键槽", "皮带槽", "v型槽", "v带槽", "v槽", "环形油槽", "油槽", "密封槽", "减重槽", "减重底槽", "燕尾槽", "倒t型卡槽",
+    "散热缝", "散热槽", "散热深槽", "百叶", "方缺口", "出线缺口", "u型通槽", "开口缝", "夹紧缝", "扳手", "扁位",
+    "半球窝", "球窝", "浅圆坑", "圆坑", "方形凹坑", "止口", "加强筋", "三角筋", "筋板", "肋板",
+    "轮毂", "凸台", "方柱墩子", "墩子", "耳朵", "凸耳", "螺丝柱",
+)
+
+
+def _clause_has_executable_intent(c: str) -> bool:
+    """Return True if clause already contains a concrete CAD base solid or modifier action."""
+    c_str = c.strip()
+    c_clean = _strip_reference_context_numbers(c_str)
+    if any(v in c_clean for v in _ACTION_VERBS):
+        return True
+    # Target/location preambles ("把皮带轮最外圈...大圆边", "把整个长方体阀块...12条外直棱", "在底下那个大圆盘上...", "回到...耳朵上")
+    if c_str.startswith(("把", "在", "回到", "转到", "翻到", "翻回", "顺着", "沿着", "绕着")):
+        if not any(k in c_clean for k in ("圆角", "倒角", "斜角", "抽壳", "掏空", "加强筋", "键槽", "燕尾槽", "倒t型")):
+            return False
+        if any(loc_tail in c_str for loc_tail in ("的位置", "扇形块上", "正中心", "实心区", "外表面", "那一圈", "分度圆")):
+            return False
+    if any(k in c_clean for k in ("圆角", "倒角", "斜角", "抽壳", "掏空", "加强筋", "键槽", "腰型", "腰形", "燕尾槽", "倒t型")):
+        return True
+    if any(b in c_clean for b in _BASE_SOLID_NOUNS) and bool(re.search(r"\d", c_clean)):
+        return True
+    return False
+
+
+def _is_pure_incremental_clause(clause: str) -> bool:
+    """Return True if a single clause is clearly an incremental modifier/cut on an existing model."""
+    c = clause.strip()
+    if any(c.startswith(p) for p in (
+        "在当前", "把当前", "把零件", "把立着", "把底面", "把底座", "把上面", "把左右",
+        "从顶", "从最顶", "从底", "从右", "从左", "在顶", "在圆饼顶", "在底", "在叉头",
+        "在正中", "正中间", "左右两", "外边四", "四个角", "底板四", "绕着中心", "绕中心",
+        "顶底一圈", "沿前后", "沿左右", "顺着前后", "顺着半球", "在内孔", "在外圆",
+        "粗圆柱和", "中间50", "在它一头", "另一头", "在直径", "左边那条", "在右边", "在最右边", "顶盖",
+    )):
+        return True
+    has_inc = any(k in c for k in _INCREMENTAL_KEYWORDS)
+    has_base_start = any(k in c for k in ("画一个", "画个", "画一块", "先搞", "先画", "先整", "一口气", "给我拉", "给我画", "帮我画", "帮我直接画", "新建"))
+    if has_inc and not has_base_start:
+        if any(k in c for k in ("圆角", "倒圆", "磨圆", "倒角", "斜角", "抽壳", "掏空", "切掉", "削掉", "削平", "键槽", "腰型", "跑道", "加强筋", "三角筋", "v型槽", "皮带槽", "半球窝", "球窝", "燕尾槽")):
+            return True
+        if any(k in c for k in ("洞", "孔", "眼", "槽", "坑", "缝", "缺口")) and not any(b in c for b in ("底板", "垫板", "钢板", "法兰", "支架", "螺母", "齿轮", "盒子", "外壳", "漏斗", "支撑梁", "工字", "端盖", "皮带轮")):
+            return True
+    return False
+
+
+_CONTINUATION_PREFIX_RE = re.compile(
+    r"^(?:每[个条片块处根圈道]|单[个条片块处]|相邻|其中|孔心|圆心|槽心|槽的?中心|两个?孔心|四个?孔心|"
+    r"两条槽|左右两个孔|左右两个半圆|前后两个半圆|正中间一条|左右各\d+条|中间那个孔|最中间第?\d*条?|"
+    r"分布圆|分度圆|节圆|壁厚|四周留|四周侧壁|锥斗|厚度|齿宽|"
+    r"通孔直径|先用直径|从右侧面往里扩|顶面往下扩|顶面这[0-9一二三四五六七八九十两]*个孔口|再从[^，,]{0,12}扩|再在[^，,]{0,12}扩|"
+    r"从顶面一直往下切深|从顶面往下钻深|从孔壁往里|往里钻深|钻深\s*\d|槽底|里面槽底|里面的?平槽顶|"
+    r"环槽内径|外径\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*[（(]|上下两面各往里掏深|(?:中间)?剩下一层|"
+    r"转弯半径|弯曲半径|左段|中段|右段|第一段|第二段|第三段|上底|下底|顶上大口|底下小口|"
+    r"顶面往里|顶边往里|左边侧面往下|右边侧面往下|斜着一刀|削完|顺着轴往里|"
+    r"一直穿|全部打穿|全部切穿|直接切通|全切穿|全打穿|两片耳朵都穿|两边都穿|上下全贯通|前后彻底贯通|前后方向完全切通|"
+    r"(?:这样)?(?:刚好|正好)|千万别|别伤到|别切到|别留|用来|"
+    r"留出|算上|整根|零件总|截面总高|上下两块横翼板|正中间竖着连起来|由横竖两条)"
+)
+
+
+def _split_compound_clauses(desc: str) -> List[str]:
+    """Split a messy colloquial paragraph into atomic CAD operation clauses while keeping
+    location preambles, multi-phrase dimension specs, and counterbore tails attached."""
+    normalized = desc or ""
+    # Preserve colons after structural intro headers or before parameter specs!
+    normalized = re.sub(r"^([^：:\d]{2,28})[：:]\s*", r"\1 ", normalized)
+    normalized = re.sub(r"[：:]\s*(?=(?:先用直径|四个孔心|孔心离|通孔直径|贴着|正中间一条|槽宽|环槽内径))", "，", normalized)
+    normalized = re.sub(r"——\s*", "，", normalized)
+    normalized = re.sub(r"\s*且(?=.{0,18}(?:倒|磨|削)[一圈个]*[rRcC\d])", "，", normalized)
+    normalized = re.sub(r"、(?=(?:最顶|最底|内孔|孔口|外圆|止口|顶上|底板)[^，,；;。]{1,25}(?:削|倒|磨))", "，", normalized)
+    normalized = re.sub(r"[，,]\s*(另一头|另一端)", r"；\1", normalized)
+    normalized = re.sub(r"(?:^|[，,；;。]\s*)再(转到|回到|翻到|翻回)", r"；\1", normalized)
+    normalized = re.sub(r"\s*顺手(?=在)", "，", normalized)
+
+    # Keep counterbore tails ('并在顶面扩...', '再从顶面...扩...', '再在右侧面孔口扩...') attached to the hole clause!
+    normalized = re.sub(
+        r"[，,]\s*(?=(?:顺便|再)?(?:在|从)[^，,]{0,16}(?:顶面|右侧面|左侧面|孔口|窗口外圈|耳朵顶面)[^，,]{0,10}(?:各)?(?:浅)?(?:扩|掏)一?[个圈]?)",
+        " ",
+        normalized,
+    )
+
+    raw_parts = re.split(
+        r"[，,；;。！!：:\n]+|\s*(?:然后|接着|随后|再从(?!.{0,14}扩)|再在(?!.{0,16}扩)|再把|最后(?!边))\s*",
+        normalized,
+    )
+
+    clauses: List[str] = []
+    for raw in raw_parts:
+        s = raw.strip()
+        if not s:
+            continue
+        if not clauses:
+            clauses.append(s)
+            continue
+
+        prev = clauses[-1]
+        prev_main, _ = _split_main_and_parens(prev)
+
+        # 1. Unified multi-phrase base introducers
+        if ("漏斗" in clauses[0]) and any(k in s for k in ("大口", "小口", "锥斗", "翻出", "平法兰边", "出料管", "直管", "掏空", "壁厚")):
+            clauses[-1] = prev + "，" + s
+            continue
+        if ("哑铃" in clauses[0]) and len(clauses) == 1 and any(k in s for k in ("中间是", "握把左右", "配重块")) and not any(
+            k in s for k in ("斜角", "倒角", "圆角", "磨", "削")
+        ):
+            clauses[-1] = prev + "，" + s
+            continue
+        if ("工字" in clauses[0] or "h型" in clauses[0].lower()) and len(clauses) == 1 and any(k in s for k in ("截面总高", "横翼板", "腹板厚")):
+            clauses[-1] = prev + "，" + s
+            continue
+        if (
+            ("十字" in clauses[0])
+            and len(clauses) == 1
+            and ("底盘" in s or "十字交叉" in s)
+            and "卡槽" not in s
+            and "t型" not in s.lower()
+            and not any(k in s for k in ("长出", "圆筒", "立", "捅穿", "打"))
+        ):
+            clauses[-1] = prev + "，" + s
+            continue
+        if ("L型" in clauses[0] or "l型" in clauses[0]) and len(clauses) == 1 and any(k in s for k in ("水平底板", "往上立起一块", "竖直电机安装板")):
+            clauses[-1] = prev + "，" + s
+            continue
+        if ("摇臂" in clauses[0] or "连杆" in clauses[0]) and len(clauses) == 1 and any(
+            k in s for k in ("大圆筒", "平板连杆", "一直往右伸", "小头外径", "两头中心距", "圆筒高", "中间连板", "连板厚")
+        ):
+            clauses[-1] = prev + "，" + s
+            continue
+        if ("V带槽" in prev or "梯形V" in prev or "燕尾槽" in prev or "倒T型卡槽" in prev or "螺丝柱" in prev) and any(
+            k in s for k in ("往里车深", "槽底", "切深", "平槽顶", "两边斜着", "紧接着对称加宽", "自攻螺丝盲孔")
+        ):
+            clauses[-1] = prev + "，" + s
+            continue
+
+        # 2. If previous clause is purely a location/orientation preamble without an executable feature yet, attach forward!
+        if not _clause_has_executable_intent(prev_main):
+            clauses[-1] = prev + "，" + s
+            continue
+
+        # 3. If previous clause introduced a fillet/chamfer/shell without its numeric size yet (e.g. "把四条竖棱都磨圆" + "搞成半径10的圆角")
+        if any(k in prev_main for k in ("磨圆", "倒圆", "圆角", "倒角", "斜角", "掏空", "抽壳")) and not re.search(r"\d", _strip_reference_context_numbers(prev_main)):
+            if any(k in s for k in ("半径", "圆角", "倒角", "斜角", "壁厚", "肉厚", "留")) or re.match(r"^(?:搞成|做成|磨成|倒成)", s):
+                clauses[-1] = prev + "，" + s
+                continue
+
+        # 4. If previous clause introduced a cylinder/box boss without height yet ("立一根粗圆柱，外径76" + "从底盘顶面再往上长34高")
+        if any(k in prev_main for k in ("立一根", "立一块", "长出一根", "鼓出来", "接出去", "接一根")) and not re.search(r"(?:高|长|凸出)\s*\d|\d+\s*(?:毫米|mm)?(?:高|长)", _strip_reference_context_numbers(prev_main)):
+            if re.search(r"^(?:外径|直径|宽|长|高|从.*顶面.*往上(?:长|高))\s*\d", s) and not any(k in s for k in ("孔", "洞", "圆角", "斜角", "槽")):
+                clauses[-1] = prev + "，" + s
+                continue
+
+        # 5. Explicit parameter / spacing / termination continuations (never swallow a new location/action opener backward!)
+        is_new_opener = bool(
+            re.match(r"^(?:在|回到|转到|翻到|翻回|把|从(?!顶面一直往下切深|顶面往下钻深|右侧面往里扩|孔壁往里)|顺着(?!轴往里)|沿着|绕着|紧贴|围着)", s)
+        ) or any(v in s for v in _ACTION_VERBS) or any(k in s for k in ("圆角", "倒角", "斜角", "掏空", "抽壳"))
+
+        is_param_cont = (
+            bool(_CONTINUATION_PREFIX_RE.match(s))
+            or bool(re.search(r"方向(?:直接|全|全部|完全)?(?:切通|切穿|打穿|贯通)$", s))
+            or (
+                not is_new_opener
+                and not re.search(r"\d", s)
+                and not any(k in s for k in ("切掉下半", "切掉上半", "做成平底", "左半部分", "右半部分"))
+            )
+            or (not is_new_opener and not any(k in s for k in _INCREMENTAL_KEYWORDS) and not any(k in s for k in _BASE_SOLID_NOUNS))
+        )
+
+        # 6. Classic atomic composite templates when clause 0 explicitly requested them
+        prev0 = clauses[0]
+        is_atomic_composite_tail = (
+            (
+                ("L型" in prev0 or "l型" in prev0 or "直角支架" in prev0)
+                and len(clauses) == 1
+                and ("加强筋" in s)
+                and not any(k in s for k in ("两侧", "两块", "最外侧", "各焊", "各贴"))
+            )
+            or (("外壳" in prev0 or "盒子" in prev0) and ("掏空" in s or "抽壳" in s) and len(clauses) <= 2 and "掀开" not in s)
+            or (("阶梯" in prev0) and "端盖" not in prev0 and "法兰" not in prev0 and any(k in s for k in ("左段", "中段", "右段", "两端")))
+        )
+
+        if is_param_cont or is_atomic_composite_tail:
+            clauses[-1] = prev + "，" + s
+        else:
+            clauses.append(s)
+
+    return clauses
+
+
+def _extract_relative_anchors(text: str) -> Dict[str, Any]:
+    """Extract human relative positioning rules ('离左边外侧30', '离底面高42', '离最顶面往下20',
+    '左右两头各...离边缘20', '前后对称...相距34') resolved at runtime against live 3D solid bounds."""
+    anchors: Dict[str, Any] = {}
+
+    m_left = re.search(r"离(?:板子|零件)?(?:最)?左(?:边|侧|头)?(?:外侧|外头|边缘|边)?\s*(\d+(?:\.\d+)?)", text)
+    if m_left:
+        anchors["x_from_left"] = float(m_left.group(1))
+
+    m_right = re.search(r"离(?:板子|零件)?(?:最)?右(?:边|侧|头)?(?:外侧|外头|边缘|边)?\s*(\d+(?:\.\d+)?)", text)
+    if m_right:
+        anchors["x_from_right"] = float(m_right.group(1))
+
+    m_sym_lr = re.search(r"离左右(?:最)?(?:外头|两侧|外侧|外边|两边|边缘|边)*(?:都是|各是|各为|各)?\s*(\d+(?:\.\d+)?)", text)
+    if m_sym_lr:
+        anchors["sym_x_margin"] = float(m_sym_lr.group(1))
+
+    m_sym_fb = re.search(r"离前后(?:最)?(?:两端|两侧|外侧|外边|两边|边缘|边)*(?:都是|各是|各为|各)?\s*(\d+(?:\.\d+)?)", text)
+    if m_sym_fb:
+        anchors["sym_z_margin"] = float(m_sym_fb.group(1))
+
+    m_bot_rng = re.search(r"离(?:最底下|最)?底面(?:高|往上)?\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:到|至|~|-)\s*(\d+(?:\.\d+)?)", text)
+    if m_bot_rng:
+        anchors["y_from_bottom"] = (float(m_bot_rng.group(1)) + float(m_bot_rng.group(2))) / 2.0
+    else:
+        m_bot = re.search(r"离(?:最底下|最)?底面(?:同样)?(?:高|往上)?\s*(\d+(?:\.\d+)?)", text)
+        if m_bot:
+            anchors["y_from_bottom"] = float(m_bot.group(1))
+
+    m_off_center_r = re.search(r"从正中心往右偏\s*(\d+(?:\.\d+)?)", text)
+    if m_off_center_r:
+        anchors["x_offset_center"] = float(m_off_center_r.group(1))
+    m_off_center_l = re.search(r"从正中心往左偏\s*(\d+(?:\.\d+)?)", text)
+    if m_off_center_l:
+        anchors["x_offset_center"] = -float(m_off_center_l.group(1))
+
+    m_lr_sym_off = re.search(r"左右(?:对称)?偏离中线各\s*(\d+(?:\.\d+)?)|左右对称离中心各\s*(\d+(?:\.\d+)?)", text)
+    if m_lr_sym_off:
+        v_off = float(m_lr_sym_off.group(1) or m_lr_sym_off.group(2))
+        anchors["sym_x_spacing"] = v_off * 2.0
+
+    m_boss_target = "left_boss" if any(k in text for k in ("左边大头圆筒", "左边大圆筒", "大头圆筒正中心")) else (
+        "right_boss" if any(k in text for k in ("右边小头圆筒", "右边小圆筒", "小头圆筒正中心")) else ""
+    )
+    if m_boss_target:
+        anchors["boss_center"] = m_boss_target
+
+    m_from_big_end = re.search(r"离(?:左边)?大头(?:圆筒)?中心往右\s*(\d+(?:\.\d+)?)(?:\s*(?:毫米|mm)?(?:和|到|与)\s*(\d+(?:\.\d+)?))?", text)
+    if m_from_big_end:
+        if m_from_big_end.group(2):
+            anchors["x_from_left_boss"] = (float(m_from_big_end.group(1)) + float(m_from_big_end.group(2))) / 2.0
+        else:
+            anchors["x_from_left_boss"] = float(m_from_big_end.group(1))
+
+    m_from_back_rng = re.search(r"离最背面\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?和\s*(\d+(?:\.\d+)?)", text)
+    if m_from_back_rng:
+        # Center of two semicircle centers from rear face (zmin) + radius? No, midpoint of semicircle centers IS the slot center!
+        anchors["z_from_back"] = (float(m_from_back_rng.group(1)) + float(m_from_back_rng.group(2))) / 2.0
+
+    m_top = re.search(r"离(?:最)?顶面(?:往下|向下|下)?\s*(\d+(?:\.\d+)?)", text)
+    if m_top:
+        anchors["y_from_top"] = float(m_top.group(1))
+
+    m_front = re.search(r"离(?:最)?前(?:面|边|端)(?:边缘|边|往后)?\s*(\d+(?:\.\d+)?)", text)
+    if m_front:
+        anchors["z_from_front"] = float(m_front.group(1))
+
+    m_back = re.search(r"离(?:最)?后(?:面|边|端)(?:边缘|边|往前)?\s*(\d+(?:\.\d+)?)", text)
+    if m_back:
+        anchors["z_from_back"] = float(m_back.group(1))
+
+    m_fb_span = re.search(r"(?:前后|两条槽中心前后|两孔前后)(?:对称)?(?:相距|间距|中心距)\s*(\d+(?:\.\d+)?)", text)
+    if m_fb_span:
+        anchors["sym_z_spacing"] = float(m_fb_span.group(1))
+
+    m_lr_span = re.search(r"(?:左右|两孔左右)(?:对称)?(?:相距|间距|中心距)\s*(\d+(?:\.\d+)?)", text)
+    if m_lr_span:
+        anchors["sym_x_spacing"] = float(m_lr_span.group(1))
+
+    # Target cylindrical segment diameter hint: e.g. "在直径30那段细轴", "直径36那段轴", "直径36那头"
+    m_seg_d = re.search(r"(?:外径|直径)\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:那段|那头|那截)", text)
+    if m_seg_d:
+        anchors["target_segment_d"] = float(m_seg_d.group(1))
+
+    return anchors
+
+
+def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], str]:
+    """Parse ONE atomic incremental clause into (op_cfg, steps, used_end_pos)."""
+    raw_main, paren_txt = _split_main_and_parens(desc)
+    clean_main = _strip_reference_context_numbers(raw_main)
+    low = clean_main.lower()
+    full_low = desc.lower()
+
+    anchors = _extract_relative_anchors(desc)
     nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", low)]
     first_num = nums[0] if nums else 16.0
+    xyz = _parse_xyz_shorthand(clean_main)
 
     m_screw = re.search(r"m(\d+(?:\.\d+)?)", low)
-    screw_d = round(float(m_screw.group(1)) + 0.5, 1) if m_screw else 0.0
+    screw_m = float(m_screw.group(1)) if m_screw else 0.0
+    screw_d = round(screw_m + 0.5, 1) if screw_m > 0 else 0.0
 
-    explicit_r = _extract_number(r"(?:球?半径)\s*[rR]?\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    explicit_d = _extract_number(r"(?:直径|外径|孔径|[øØΦ])\s*(\d+(?:\.\d+)?)", desc, 0.0)
+    explicit_r = _bdim(clean_main, r"半球窝半径|球窝半径|球?半径", 0.0)
+    if explicit_r <= 0 and "圆角" not in clean_main:
+        explicit_r = _extract_number(r"(?:^|[^\u4e00-\u9fa5a-zA-Z])[rR]\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
+
+    # Careful not to mistake PCD ("绕着中心直径120的那一圈" / "沿着直径98毫米的分度圆") or counterbore for hole diameter!
+    hole_text = re.sub(r"(?:绕着|绕|沿着|沿|分布圆|分度圆|节圆)[^，,]*?(?:直径|半径)\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?(?:的那一圈|的分度圆|一圈)?", " ", clean_main)
+    hole_text = re.sub(r"[^，,]*?分度圆[^，,]*", " ", hole_text)
+    hole_text = re.sub(r"(?:并在|顺便在|再在|再从|顶面这[0-9一二三四五六七八九十两]*个孔口)[^，,]*?(?:扩|浅掏)[^，,]*", " ", hole_text)
+    explicit_d = _bdim(hole_text, r"通孔直径|盲孔直径|内孔直径|先用直径|每个孔直径|外径|直径|孔径|大径|圆通孔|通孔|盲孔|盲坑|内孔|轴孔|主轴孔|轴承大孔|轴承孔|销轴孔|顶杆孔|侧锁孔|安装孔|螺丝孔|安装眼儿?|圆洞|浅圆坑|圆坑|洞|孔|眼儿?|圆筒|圆台轮毂|中间圆台|环台|圆柱杆|粗圆柱|圆柱|柱子|圆盘|法兰", 0.0)
+    if explicit_d <= 0:
+        explicit_d = _extract_number(r"[øØΦdD]\s*(\d+(?:\.\d+)?)", hole_text, 0.0)
     diam = explicit_d if explicit_d > 0 else (explicit_r * 2.0 if explicit_r > 0 else (screw_d if screw_d > 0 else first_num))
 
-    pcd = _extract_number(r"(?:分布圆直径|节圆直径|一圈直径|半径圈)\s*[øØ]?\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    length = _extract_number(r"(?:长|长度|边长)\s*(\d+(?:\.\d+)?)", desc, 50.0)
-    width = _extract_number(r"(?:宽|宽度)\s*(\d+(?:\.\d+)?)", desc, length if "方" in desc else 30.0)
-    height = _extract_number(r"(?:高|高度|伸出|长出)\s*(\d+(?:\.\d+)?)", desc, 25.0)
-    thickness = _extract_number(r"(?:厚|厚度)\s*(\d+(?:\.\d+)?)", desc, 8.0)
-    depth = _extract_number(r"(?:深|深度|切掉|削掉)\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    off_x = _extract_number(r"(?:x偏|x向偏|往右|向右)\s*(\d+(?:\.\d+)?)", desc, 0.0)
-    if any(k in desc for k in ("往左", "向左")):
-        off_x = -_extract_number(r"(?:往左|向左)\s*(\d+(?:\.\d+)?)", desc, 15.0)
-    off_y = _extract_number(r"(?:y偏|z偏|往上|往前)\s*(\d+(?:\.\d+)?)", desc, 0.0)
+    inner_d = _bdim(clean_main, r"内径|内圈直径|内圈|小孔直径", 0.0)
 
-    axis = "y"  # default vertical (Top Plane)
-    if any(k in desc for k in ("前后", "正面", "前视", "水平贯穿")):
-        axis = "z"
-    elif any(k in desc for k in ("左右", "侧面", "右视", "横向")):
-        axis = "x"
+    pcd = _bdim(desc, r"分度圆直径|分度圆|分布圆直径|分布圆|节圆直径|节圆|绕着中心直径|绕中心直径|一圈直径", 0.0)
+    if pcd <= 0:
+        m_pcd2 = re.search(r"(?:绕着?中心|沿着?).*?直径\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:的那一圈|的分度圆)", desc)
+        if m_pcd2:
+            pcd = float(m_pcd2.group(1))
+    if pcd <= 0:
+        pcd_r = _bdim(desc, r"分度圆半径|分布圆半径|节圆半径", 0.0)
+        if pcd_r <= 0:
+            m_rad_c = re.search(r"孔心离.*?中心(?:都是|各是|为|是)?\s*(\d+(?:\.\d+)?)", desc)
+            if m_rad_c:
+                pcd_r = float(m_rad_c.group(1))
+        if pcd_r > 0:
+            pcd = pcd_r * 2.0
+
+    # Directional slot / box dimensions ("前后长40、左右宽4", "左右宽26、往下深42", "宽16高12")
+    ax_dx, ax_dz, ax_dy = _extract_explicit_axis_dims(clean_main)
+    fb_len = _bdim(clean_main, r"前后长|前后宽|前后厚", 0.0) or (ax_dz or 0.0)
+    lr_wid = _bdim(clean_main, r"左右宽|左右长", 0.0) or (ax_dx or 0.0)
+    thick_src = re.sub(r"(?:前后|左右)\s*(?:也是)?\s*(?:厚\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:毫米|mm)?厚)", " ", clean_main)
+    length = ax_dx if ax_dx else (xyz[0] if xyz else (fb_len if fb_len > 0 and lr_wid <= 0 else _bdim(clean_main, r"总长|槽长|长度|长|边长", 50.0)))
+    width = ax_dz if ax_dz else (xyz[1] if xyz else (lr_wid if lr_wid > 0 and not ax_dx else _bdim(clean_main, r"总宽|槽宽|口宽|宽度|宽", length if ("正方" in clean_main or "方底座" in clean_main) else 24.0)))
+    height = ax_dy if ax_dy else ((xyz[2] if (xyz and xyz[2] is not None) else 0.0) or _bdim(clean_main, r"往上升高|往上长|往上高|往外凸出|凸出|总高|高度|高|伸出|长出|立起|长", 25.0))
+    thickness = (xyz[2] if (xyz and xyz[2] is not None) else 0.0) or _bdim(thick_src, r"壁厚|肉厚|厚度|厚|留", 8.0)
+    depth = _bdim(hole_text, r"往下切深|往下掏深|往里钻深|往里车深|往里掏深|往下深|往孔外深|往里啃进去大概|往里深|往下算深|掏深|钻深|切深|孔深|槽深|深度|深|切入|挖深", 0.0)
+    if any(k in hole_text for k in ("圆通孔", "通孔", "捅穿", "打穿", "一路对穿", "对穿")) and not any(
+        k in hole_text for k in ("盲孔", "盲坑", "盲槽", "通槽", "散热深槽")
+    ):
+        depth = 0.0
+
+    spacing = _bdim(desc, r"相邻两条槽中心隔开|相邻中心间距|中心间距|隔开|间距|间隔|孔距|步距", 0.0)
+    if spacing <= 0:
+        m_sp_paren = re.search(r"离中间孔各\s*(\d+(?:\.\d+)?)", desc)
+        if m_sp_paren:
+            spacing = float(m_sp_paren.group(1))
+
+    center_h = anchors.get("y_from_bottom", 0.0) or _bdim(clean_main, r"中心高|离底高|轴心高|中心离底", 0.0)
+
+    off_x = _extract_number(r"(?:x偏|x向偏|往右偏?|向右偏?)\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
+    if any(k in clean_main for k in ("往左偏", "向左偏")):
+        off_x = -_extract_number(r"(?:往左偏?|向左偏?)\s*(\d+(?:\.\d+)?)", clean_main, 15.0)
+    off_y = _extract_number(r"(?:y偏|z偏|往上偏?|向上偏?|往前偏?)\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
+    if any(k in clean_main for k in ("往下偏", "向下偏", "往后偏")):
+        off_y = -_extract_number(r"(?:往下偏?|向下偏?|往后偏?)\s*(\d+(?:\.\d+)?)", clean_main, 12.0)
+
+    # 6-way direction, entry_side & position detection
+    # Strip relative coordinate references ("离最底面高44", "离最左边外侧30") so they don't hijack face/axis!
+    dir_desc = re.sub(
+        r"离(?:板子|零件)?(?:最底下|最)?(?:底面|顶面|左(?:边|侧|外侧|外边)?|右(?:边|侧|外侧|外边)?|背面|前面|后面|前后|左右)[^，,]{0,12}?\d+(?:\.\d+)?",
+        " ",
+        desc,
+    )
+    dir_desc = re.sub(r"(?:一路)?对穿到左侧面|直通最?底面|切到底板顶面", " ", dir_desc)
+    explicit_top_face = any(k in dir_desc for k in ("顶面", "最顶上", "顶盖", "翻回顶面")) and not any(
+        k in dir_desc for k in ("翻过来在底面", "翻到底面", "在底面", "最底面", "最底端", "底座底下", "底面正中", "从底面", "从最底")
+    )
+    explicit_bottom_face = any(
+        k in dir_desc for k in ("翻过来在底面", "翻到底面", "在底面", "从底面", "从最底", "最底面", "最底端", "底座底下", "底面正中", "底面中间", "底部往", "底下往", "下半部分")
+    )
+
+    axis = "y"
+    entry_side = "top"
+    if explicit_bottom_face:
+        axis, entry_side = "y", "bottom"
+    elif any(k in dir_desc for k in ("从右往左", "从右侧", "转到右侧", "右侧面", "右边那个", "最右边", "右侧末端", "右侧长", "右边长", "右侧加")):
+        axis, entry_side = "x", "right"
+    elif any(k in dir_desc for k in ("从左往右", "从左侧", "左侧的外壁", "最左侧", "左边那个", "最左边", "左侧末端", "左侧长", "左边长", "左侧加")):
+        axis, entry_side = "x", "left"
+    elif any(k in dir_desc for k in ("从后往前", "转到背面", "转到后侧", "后侧面上", "从后", "背面往", "后面往")):
+        axis, entry_side = "z", "back"
+    elif any(k in dir_desc for k in ("顺着前后", "沿前后", "前后水平", "横着架", "回到正面", "回到前侧", "前侧面", "在正面", "从前", "正面往", "前面往", "竖腹板上", "后面那块竖板上")):
+        axis, entry_side = "z", "front"
+    elif any(k in dir_desc for k in ("沿左右", "横向水平")):
+        axis, entry_side = "x", "left"
 
     position = "top"
-    if any(k in desc for k in ("底", "下面", "下方", "下半")):
+    used_end = ""
+    if "另一头" in dir_desc or "另一端" in dir_desc:
+        position = "end_b" if prev_end_pos == "end_a" else "bottom"
+        used_end = "end_b"
+    elif "一头圆面" in dir_desc or "一端圆面" in dir_desc or "一头正中心" in dir_desc:
+        position = "end_a"
+        used_end = "end_a"
+    elif explicit_bottom_face and not explicit_top_face:
         position = "bottom"
-    elif any(k in desc for k in ("左半", "左侧", "左边")):
-        position = "left"
-    elif any(k in desc for k in ("右半", "右侧", "右边")):
+    elif any(k in dir_desc for k in ("最右边", "右侧面", "右侧", "右边", "右半")) and not explicit_top_face:
         position = "right"
-    elif any(k in desc for k in ("上半", "顶", "上面", "上方")):
-        position = "top"
+    elif any(k in dir_desc for k in ("最左边", "左侧面", "最左侧", "左侧", "左边", "左半")) and not explicit_top_face:
+        position = "left"
+    elif any(k in dir_desc for k in ("正面", "前侧壁", "前侧面", "前面", "前侧")):
+        position = "front"
+    elif any(k in dir_desc for k in ("背面", "后侧壁", "后侧面", "后面", "后侧")):
+        position = "back"
 
-    cnt_m = re.search(r"(\d+)\s*个", low)
-    hole_count = int(cnt_m.group(1)) if cnt_m else 6
+    both_sides = any(k in desc for k in ("两面正中间各", "上下两面各", "顶底两面各", "左右两头对称各", "两面各"))
 
-    is_fillet_op = ("圆角" in desc) or ("倒圆" in desc) or bool(re.search(r"倒\s*[rR]\s*\d", desc))
-    is_chamfer_op = ("倒角" in desc) or ("斜角" in desc) or ("去毛刺" in desc) or bool(re.search(r"倒\s*[cC]\s*\d", desc))
-    is_shell_op = any(k in desc for k in ("抽壳", "掏空", "挖空", "做成空心"))
-    is_cut_action = any(k in desc for k in ("切", "挖", "打", "钻", "开槽", "开孔", "通孔", "盲孔", "方孔", "削", "去掉")) and not is_shell_op
-    is_slice = any(k in desc for k in ("下半", "上半", "左半", "右半", "切平", "削平", "切掉一半", "削掉"))
-    is_bolt_circle = any(k in desc for k in ("均布", "一圈", "圆周")) and ("孔" in desc)
-    is_corner_holes = any(k in desc for k in ("四角", "四个角")) and ("孔" in desc) and not is_fillet_op and not is_chamfer_op
-    is_rect_shape = any(k in desc for k in ("方", "矩形", "槽", "底座", "长方")) and not is_fillet_op and not is_chamfer_op
-    is_sphere_shape = ("球" in desc) and not is_fillet_op and not is_chamfer_op and not is_shell_op
+    cnt_m = re.search(r"(\d+)\s*[个条排片块齿眼孔洞道]", low)
+    count = int(cnt_m.group(1)) if cnt_m else (2 if "两条" in desc else (4 if "四个爪子" in desc or "四角" in desc else 6))
 
-    # Determine edge target for Fillet / Chamfer
-    if any(k in desc for k in ("四个角", "四角", "侧棱", "竖边", "竖棱", "拐角")):
-        edge_target = "four_corners"
-        edge_target_cn = "外周四条角棱边（四个角）"
-    elif any(k in desc for k in ("孔口", "孔边", "圆孔", "内孔")):
-        edge_target = "hole_edges"
-        edge_target_cn = "圆孔孔口边缘"
-    elif any(k in desc for k in ("顶面", "上边", "上面", "顶部", "上缘")):
-        edge_target = "top_outer"
-        edge_target_cn = "顶面外轮廓边线"
-    elif any(k in desc for k in ("底面", "下边", "下面", "底部", "下缘")):
-        edge_target = "bottom_outer"
-        edge_target_cn = "底面外轮廓边线"
-    elif any(k in desc for k in ("全部", "所有")):
-        edge_target = "all_outer"
-        edge_target_cn = "全部主要外棱边"
+    # Feature intent classification
+    fillet_check_txt = re.sub(r"圆角(?:位置|处|内侧|旁边)", " ", clean_main)
+    is_corner_bosses = ("螺丝柱" in desc or ("四个圆角" in desc and "柱" in desc)) and any(k in desc for k in ("立", "长出"))
+    is_poly_boss = (
+        any(k in re.sub(r"六角柱顶面", " ", clean_main) for k in ("六边形", "六角柱", "正六边", "八边形", "正多边形"))
+        and any(k in clean_main for k in ("长出", "立起", "鼓", "加"))
+    )
+    is_fillet_op = (
+        (any(k in fillet_check_txt for k in ("圆角", "倒圆", "磨圆", "导圆")) or bool(re.search(r"(?:倒|磨)\s*[rR]\s*\d", fillet_check_txt)))
+        and not is_corner_bosses
+    )
+    is_chamfer_op = any(k in clean_main for k in ("倒角", "斜角", "去毛刺", "切斜角")) or bool(re.search(r"(?:倒|削)\s*[cC]\s*\d", clean_main))
+    is_wrench_flats = (
+        ("扁位" in desc or (("扳手" in desc or "对称" in desc) and any(k in desc for k in ("削平", "铣平", "切平"))))
+        and not is_poly_boss
+    )
+    is_slope_cut = (
+        any(k in desc for k in ("削掉一截斜坡", "削成斜面", "切个斜面", "削个斜坡", "斜切一刀", "斜着一刀切掉", "削掉一角", "斜切面"))
+        and not is_chamfer_op and not is_wrench_flats
+    )
+    is_shell_op = any(k in clean_main for k in ("抽壳", "掏空成一个壳", "掏空成敞口壳", "往里头掏空", "掏空", "挖空", "做成空心"))
+    is_rib_op = any(k in clean_main for k in ("加强筋", "三角筋", "筋板", "肋板", "三角撑", "撑板"))
+    is_transverse_barrel = (
+        ("轴承圆筒" in clean_main or "横着架" in clean_main or ("圆筒" in clean_main and ("中心高" in clean_main or "立柱" in clean_main)))
+        and not any(k in clean_main for k in ("打穿", "打一个", "通孔", "车一圈"))
+    )
+    is_dovetail = "燕尾槽" in clean_main or ("燕尾" in clean_main and any(k in clean_main for k in ("挖", "切", "掏", "开", "槽")))
+    is_t_slot = ("t型卡槽" in full_low or "t型槽" in full_low or "倒t型" in full_low) and any(k in clean_main for k in ("槽", "铣", "切"))
+    is_keyway = any(k in clean_main for k in ("键槽", "平键槽"))
+    is_outer_groove = (
+        any(k in clean_main for k in ("皮带槽", "v型槽", "v带槽", "v槽", "外圆槽", "卡簧槽", "密封槽", "环形油槽", "油槽"))
+        or (("外圆" in desc or "外表面" in desc or "侧面" in desc) and any(k in desc for k in ("车一圈", "车掉一圈")) and "槽" in desc)
+    )
+    is_annular_pocket = ("环形" in clean_main or ("外径" in clean_main and "内径" in clean_main)) and any(k in clean_main for k in ("减重", "腹板", "凹腔", "凹槽", "环槽")) and not is_outer_groove
+    is_linear_pat = (
+        any(k in desc for k in ("一排", "一列", "一字排开", "等距排", "密集鳍片", "平行散热"))
+        and any(k in desc for k in ("孔", "洞", "眼", "槽", "缝", "鳍片", "百叶"))
+    )
+    is_obround = any(k in desc for k in ("腰型", "腰形", "长圆孔", "长圆槽", "长圆调节", "跑道孔", "跑道槽", "直槽口", "胶囊孔")) and not is_linear_pat
+    is_dimple_cut = any(k in clean_main for k in ("半球窝", "球窝", "半球坑", "球形坑", "球形凹坑")) and not any(k in clean_main for k in ("顺着半球窝", "顶杆孔"))
+    is_radial_lugs = any(k in clean_main for k in ("一圈", "均布", "周围")) and any(k in clean_main for k in ("耳朵", "凸耳", "扇叶", "叶片", "凸起", "外齿")) and "环台" not in clean_main
+    bolt_check_txt = re.sub(r"(?:扩|浅掏|掏|车|鼓|凸出)一圈[^，,]*", " ", clean_main)
+    is_bolt_circle = (
+        (any(k in bolt_check_txt for k in ("均匀打", "均匀转一圈", "均布", "那一圈", "分度圆", "圆周", "周围一圈", "四个爪子")) and any(k in bolt_check_txt for k in ("孔", "洞", "眼")))
+        and not is_fillet_op and not is_chamfer_op
+    )
+    is_corner_holes = any(k in clean_main for k in ("四角", "四个角")) and any(k in clean_main for k in ("孔", "洞", "眼")) and not is_fillet_op and not is_chamfer_op and not is_corner_bosses
+    is_additive_verb = any(k in clean_main for k in ("往上长出", "往上鼓", "往上凸", "往上立", "立起", "鼓出来", "往外凸出"))
+    is_twin_ears = any(k in clean_main for k in ("两块板", "两片耳", "双耳板", "两块立板", "夹板")) and is_additive_verb and not is_fillet_op
+    is_split_slit = any(k in clean_main for k in ("开口缝", "开口夹紧缝", "夹紧缝", "抱紧缝", "开口槽", "拉一条口子")) and not any(k in clean_main for k in ("螺丝孔", "锁紧孔"))
+    is_cross_slots = ("十字" in clean_main and any(k in clean_main for k in ("槽", "切", "挖"))) and not is_t_slot and not is_bolt_circle
+    is_slice = any(k in clean_main for k in ("下半部分", "上半部分", "切平", "切掉一半")) and not is_slope_cut and not is_wrench_flats
+    is_cut_action = (
+        any(k in clean_main for k in ("切", "挖", "打", "钻", "捅", "穿", "掏", "浅掏", "扩", "车掉", "铣穿", "拉通", "啃", "开槽", "开孔", "通孔", "盲孔", "盲坑", "凹坑", "盲槽", "沉头孔", "沉孔", "方孔", "圆坑", "洞", "眼", "削", "去掉", "缺口", "缝"))
+        and not is_additive_verb and not is_shell_op and not is_fillet_op and not is_chamfer_op and not is_corner_bosses
+    )
+    is_round_hole = (
+        any(k in clean_main for k in ("圆孔", "圆通孔", "圆形减重孔", "圆形盲坑", "圆定位盲坑", "通孔", "盲孔", "盲坑", "轴承大孔", "轴承孔", "安装孔", "固定孔", "螺丝孔", "锁紧孔", "侧锁孔", "顶杆孔", "销轴通孔", "销轴孔", "主轴孔", "油道", "浅圆坑", "圆坑", "圆洞", "安装眼"))
+        or (bool(re.search(r"直径\s*\d", clean_main)) and not any(k in clean_main for k in ("方孔", "方槽", "方形", "矩形", "底槽", "通槽", "缺口", "方柱", "方墩", "方立柱", "方疙瘩")))
+    )
+    if is_cut_action:
+        is_rect_shape = (
+            any(k in clean_main for k in ("方缺口", "出线缺口", "方形凹坑", "方孔", "方槽", "矩形", "减重底槽", "底槽", "u型通槽", "通槽", "叉口", "避空槽", "缺口"))
+            and not is_round_hole and not is_obround and not is_keyway and not is_outer_groove and not is_annular_pocket and not is_dovetail and not is_t_slot
+        )
     else:
-        edge_target = "smart_outer"
-        edge_target_cn = "外轮廓棱边（薄板大半径时自动优先生效于四角竖棱）"
+        is_rect_shape = (
+            any(k in clean_main for k in ("方柱墩子", "方墩子", "方立柱", "方疙瘩", "方形定位凸台", "方凸台", "方底座", "长方", "底座", "板"))
+            and not is_round_hole and not is_rib_op
+        )
+    is_sphere_shape = ("球" in clean_main) and not is_dimple_cut and not is_fillet_op and not is_shell_op
+
+    # Fine-grained Edge Target classification for Fillet & Chamfer
+    if any(k in desc for k in ("交界", "根部", "过渡圆角")):
+        edge_target, edge_target_cn = "neck_junction", "轴肩/凸台交界根部圆环棱"
+    elif any(k in desc for k in ("最顶上内孔口", "顶面内孔", "上内孔口")):
+        edge_target, edge_target_cn = "top_hole_edges", "顶面内孔口圆棱"
+    elif any(k in desc for k in ("最底面", "底面")) and any(k in desc for k in ("孔口", "内孔口", "轴孔")):
+        edge_target, edge_target_cn = "bottom_hole_edges", "底面内孔口圆棱"
+    elif any(k in desc for k in ("孔口", "孔边", "内孔口", "两个内孔口", "洞口")):
+        edge_target, edge_target_cn = "hole_edges", "内孔口边缘"
+    elif anchors.get("target_segment_d") and any(k in desc for k in ("外面的圆端面", "端面", "那头")):
+        edge_target, edge_target_cn = "end_cap_by_diam", f"Ø{anchors['target_segment_d']:g} 轴端外圆棱"
+    elif any(k in desc for k in ("大配重块", "大外圆棱", "大圆边", "四圈棱", "4圈棱")):
+        edge_target, edge_target_cn = "max_radius_circles", "最外圈大外圆棱"
+    elif any(k in desc for k in ("顶上的前后", "耳朵顶上的前后", "前后四条横棱", "顶面前后")):
+        edge_target, edge_target_cn = "top_front_back_edges", "顶部前后水平横棱"
+    elif any(k in desc for k in ("顶面左右两条", "顶上左右两条", "最顶面左右两条")):
+        edge_target, edge_target_cn = "top_left_right_edges", "顶面左右两条肩棱"
+    elif any(k in desc for k in ("竖棱", "竖直大棱", "竖直拐角", "竖直大拐角", "外竖拐角", "立着的", "短竖棱", "竖边")):
+        edge_target, edge_target_cn = "vertical_corners", "外周立着的竖直棱边"
+    elif any(k in desc for k in ("四个角", "四角", "侧棱", "拐角")):
+        edge_target, edge_target_cn = "four_corners", "外周四条角棱边"
+    elif any(k in desc for k in ("全部12条", "12条外直棱", "全部", "所有")):
+        edge_target, edge_target_cn = "all_outer", "全部主要外棱边"
+    elif any(k in desc for k in ("最顶上一圈", "最顶面外圆边", "顶面", "上边", "上面", "顶部", "上缘")):
+        edge_target, edge_target_cn = "top_outer", "顶面外轮廓边线"
+    elif any(k in desc for k in ("底面", "下边", "下面", "底部", "下缘")):
+        edge_target, edge_target_cn = "bottom_outer", "底面外轮廓边线"
+    else:
+        edge_target, edge_target_cn = "smart_outer", "外轮廓棱边"
 
     steps: List[Dict[str, Any]] = []
-    tips: List[str] = ["连续叠加模式：此操作不会新建文件，而是直接在你当前打开的零件特征树末尾追加新特征（随时可点『撤销上步』回退）！"]
 
     if is_fillet_op:
-        r_fil = _extract_number(r"(?:半径|圆角)\s*[rR]?\s*(\d+(?:\.\d+)?)", desc, 0.0)
-        if r_fil <= 0:
-            r_fil = _extract_number(r"[rR]\s*(\d+(?:\.\d+)?)", desc, nums[-1] if nums else 5.0)
+        r_fil = _bdim(clean_main, r"半径|圆角", 0.0) or _extract_number(r"[rR]\s*(\d+(?:\.\d+)?)", clean_main, nums[-1] if nums else 5.0)
         r_fil = max(0.3, r_fil)
-        op_cfg = {"op": "add_fillet", "radius": r_fil, "edge_target": edge_target}
+        op_cfg: Optional[Dict[str, Any]] = {
+            "op": "add_fillet",
+            "radius": r_fil,
+            "edge_target": edge_target,
+            "target_segment_d": anchors.get("target_segment_d", 0.0),
+        }
         steps.append({
-            "step": 1,
-            "phase": "追加圆角",
-            "title": f"在当前模型的{edge_target_cn}生成 R{r_fil:g} mm 三维圆角",
-            "menu": "顶部『特征』选项卡 → 圆角 (Fillet) → 恒定大小圆角",
-            "shortcut": "点选棱边而非点面",
-            "detail": (
-                f"1. 点击『特征 → 圆角』，左侧半径输入 `{r_fil:g} mm`；\n"
-                "2. ★ 新手注意：如果只想把板子的**四个直角变圆角**，要旋转视角去点板子侧面那 **4 条短短的竖直棱边**（千万别点整个顶面，点顶面会把上下整圈横边也全倒圆，板薄时还会因为 2×R > 板厚报错！）；\n"
-                "3. 确认黄色预览圆弧无误后打勾完成。"
-            ),
+            "step": 1, "phase": "圆角特征",
+            "title": f"在{edge_target_cn}生成 R{r_fil:g} mm 圆角",
+            "menu": "特征 → 圆角 (Fillet) → 恒定大小圆角",
+            "shortcut": "点选目标棱边",
+            "detail": f"点『特征 → 圆角』输入半径 {r_fil:g} mm，拾取{edge_target_cn}后打勾。",
         })
+
     elif is_chamfer_op:
-        c_val = _extract_number(r"(?:倒角|斜角|距离|宽)\s*[cC]?\s*(\d+(?:\.\d+)?)", desc, 0.0)
+        ch_txt = re.sub(r"\d+(?:\.\d+)?\s*(?:度|°)\s*(?:的)?", " ", clean_main)
+        c_val = (
+            _extract_number(r"(?:削|倒)一?[个圈]?\s*[cC]?\s*(\d+(?:\.\d+)?)", ch_txt, 0.0)
+            or _bdim(ch_txt, r"倒角|斜角|距离|宽", 0.0)
+            or _extract_number(r"[cC]\s*(\d+(?:\.\d+)?)", ch_txt, 0.0)
+        )
         if c_val <= 0:
-            c_val = _extract_number(r"[cC]\s*(\d+(?:\.\d+)?)", desc, nums[-1] if nums else 2.0)
+            ch_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", ch_txt)]
+            c_val = ch_nums[-1] if ch_nums else 2.0
         c_val = max(0.2, c_val)
-        op_cfg = {"op": "add_chamfer", "width": c_val, "edge_target": edge_target}
+        op_cfg = {
+            "op": "add_chamfer",
+            "width": c_val,
+            "edge_target": edge_target,
+            "target_segment_d": anchors.get("target_segment_d", 0.0),
+        }
         steps.append({
-            "step": 1,
-            "phase": "追加倒角",
-            "title": f"在当前模型的{edge_target_cn}生成 C{c_val:g} × 45° 斜倒角",
-            "menu": "顶部『特征』→『圆角』下方小箭头 → 倒角 (Chamfer)",
+            "step": 1, "phase": "倒角特征",
+            "title": f"在{edge_target_cn}生成 C{c_val:g} × 45° 斜倒角",
+            "menu": "特征 → 圆角下拉 → 倒角 (Chamfer)",
             "shortcut": "距离-角度 45°",
-            "detail": (
-                f"1. 点『圆角』按钮下方的小三角展开选**倒角**；\n"
-                f"2. 参数填距离 `{c_val:g} mm`、角度 `45°`，点选目标{edge_target_cn}打勾即可。"
-            ),
+            "detail": f"选择『倒角』，距离填 {c_val:g} mm、角度 45°，点选{edge_target_cn}打勾。",
         })
+
     elif is_shell_op:
-        w_sh = _extract_number(r"(?:壁厚|厚|厚度)\s*(\d+(?:\.\d+)?)", desc, first_num if first_num < 25 else 2.5)
+        w_sh = _bdim(clean_main, r"壁厚|壳厚|肉厚|厚度|厚|留", first_num if first_num < 25 else 2.5)
         w_sh = max(0.5, w_sh)
         open_face = "none" if ("封闭" in desc or "不开口" in desc) else ("bottom" if "底" in desc else "top")
         op_cfg = {"op": "add_shell", "wall": w_sh, "open_face": open_face}
         steps.append({
-            "step": 1,
-            "phase": "追加抽壳",
-            "title": f"把当前模型抽壳掏空（壁厚 {w_sh:g} mm · {('封闭空心' if open_face=='none' else ('底面开口' if open_face=='bottom' else '顶面开口'))}）",
-            "menu": "顶部『特征』选项卡 → 抽壳 (Shell)",
-            "shortcut": "蓝色框点选要开口的面",
-            "detail": f"点『特征 → 抽壳』，厚度填 `{w_sh:g} mm`，在『要移除的面』框里点击要敞开的那个平面（若做封闭空心球则不选任何面），打勾即可一键掏空！",
+            "step": 1, "phase": "薄壁抽壳",
+            "title": f"掀开{'底面' if open_face == 'bottom' else '顶面'}向内抽壳掏空（壁厚 {w_sh:g} mm）",
+            "menu": "特征 → 抽壳 (Shell)",
+            "shortcut": "点选要移除的开口面",
+            "detail": f"点『抽壳』填壁厚 {w_sh:g} mm，点击{'底面' if open_face == 'bottom' else '顶面'}作为敞口打勾完成。",
         })
+
+    elif is_wrench_flats:
+        across = _bdim(clean_main, r"之间留|留|厚度|厚|宽", 22.0)
+        flat_l = _bdim(clean_main, r"往里削|削|长度|长", 20.0)
+        op_cfg = {
+            "op": "cut_wrench_flats",
+            "across_flats": max(2.0, across),
+            "flat_len": max(3.0, flat_l),
+            "target_segment_d": anchors.get("target_segment_d", 0.0),
+            "side": position,
+        }
+        steps.append({
+            "step": 1, "phase": "扳手扁位",
+            "title": f"在轴端对称铣削双面扳手夹持扁位（对边留 {across:g} · 长 {flat_l:g} mm）",
+            "menu": "轴端端面/侧面画上下对称双矩形 → 特征 → 拉伸切除",
+            "shortcut": "对称双矩形定距切除",
+            "detail": f"以轴心对称画出间距 {across:g} mm 的上下两条弦线封闭外圆，向轴内拉伸切除 {flat_l:g} mm。",
+        })
+
+    elif is_dovetail:
+        open_w = _bdim(desc, r"槽口窄[，, ]*宽|上窄|窄口|槽口宽|开口宽|上口宽|小宽", 0.0)
+        wide_w = _bdim(desc, r"平槽顶宽|槽顶宽|下宽|底宽|大宽|内宽|槽底宽", 0.0)
+        if wide_w <= 0 and open_w <= 0:
+            wide_w = max(12.0, width)
+            open_w = round(wide_w * 0.68, 1)
+        elif open_w > 0 and wide_w <= 0:
+            wide_w = round(open_w * 1.42, 1)
+        elif wide_w > 0 and open_w <= 0:
+            open_w = round(wide_w * 0.70, 1)
+        if open_w > wide_w:
+            open_w, wide_w = wide_w, open_w
+        dt_depth = max(3.0, depth if depth > 0 else round((wide_w - open_w) * 0.85, 1))
+        face_pos = "bottom" if "底" in desc else "top"
+        op_cfg = {
+            "op": "cut_dovetail_slot",
+            "open_w": open_w,
+            "wide_w": wide_w,
+            "depth": dt_depth,
+            "face": face_pos,
+        }
+        steps.append({
+            "step": 1, "phase": "燕尾导轨槽",
+            "title": f"在{'底面' if face_pos == 'bottom' else '顶面'}贯穿切削梯形燕尾槽（开口 {open_w:g} · 内底 {wide_w:g} · 深 {dt_depth:g} mm）",
+            "menu": "端面画对称等腰梯形 → 特征 → 拉伸切除（完全贯穿）",
+            "shortcut": "等腰梯形一刀贯通",
+            "detail": f"在端面画出开口宽 {open_w:g}、底宽 {wide_w:g}、深 {dt_depth:g} mm 的梯形轮廓，完全贯穿切除。",
+        })
+
+    elif is_t_slot:
+        nw = _bdim(desc, r"窄槽口宽|槽口宽|上口宽", 10.0)
+        nh = _bdim(desc, r"窄槽口.*?往下切深|上段深", 6.0)
+        hw = _bdim(desc, r"加宽成|螺母腔宽|底腔宽", round(nw * 1.8, 1))
+        m_hh = re.search(r"加宽成.*?(?:再)?往下切深\s*(\d+(?:\.\d+)?)", desc)
+        hh = float(m_hh.group(1)) if m_hh else max(4.0, (depth - nh) if depth > nh else 8.0)
+        cross_90 = any(k in desc for k in ("十字", "90度"))
+        op_cfg = {"op": "cut_t_slot", "neck_w": nw, "neck_h": nh, "head_w": hw, "head_h": hh, "cross_90": cross_90}
+        steps.append({
+            "step": 1, "phase": "倒T型卡槽",
+            "title": f"铣削{'90°十字交叉' if cross_90 else ''}倒T型卡槽（上口 {nw:g}×{nh:g} + 底腔 {hw:g}×{hh:g} mm）",
+            "menu": "侧面画倒凸字T型闭合截面 → 特征 → 拉伸切除（完全贯穿）",
+            "shortcut": "T型截面一刀成型",
+            "detail": f"画出上窄 {nw:g}、下宽 {hw:g}、总深 {nh+hh:g} mm 的倒T截面双向完全贯穿切除。",
+        })
+
+    elif is_corner_bosses:
+        od_cb = _bdim(clean_main, r"直径|外径", 10.0)
+        m_bd = re.search(r"钻.*?直径\s*(\d+(?:\.\d+)?).*?深\s*(\d+(?:\.\d+)?)", desc)
+        bd_v = float(m_bd.group(1)) if m_bd else 3.2
+        bh_v = float(m_bd.group(2)) if m_bd else 15.0
+        op_cfg = {
+            "op": "add_corner_bosses",
+            "outer_d": od_cb,
+            "bore_d": bd_v,
+            "bore_depth": bh_v,
+            "anchors": anchors,
+        }
+        steps.append({
+            "step": 1, "phase": "四角螺丝柱",
+            "title": f"在内腔四角融合立起 4×Ø{od_cb:g} 螺丝柱并钻 Ø{bd_v:g}×深{bh_v:g} 底孔",
+            "menu": "底面画四角圆拉伸至内顶面（合并结果）→ 拉伸切除自攻底孔",
+            "shortcut": "与内圆角微咬合融合",
+            "detail": "在内腔四角定位四根圆柱向上拉伸融合进顶盖内壁，再从底面钻自攻盲孔。",
+        })
+
+    elif is_poly_boss:
+        sides_pb = 8 if "八" in clean_main else 6
+        af_pb = _bdim(clean_main, r"对边宽|对边|宽", 36.0)
+        h_pb = _bdim(clean_main, r"高|长|厚", height)
+        op_cfg = {"op": "add_polygon_boss", "sides": sides_pb, "across_flats": af_pb, "height": h_pb}
+        steps.append({
+            "step": 1, "phase": "多边形螺母台",
+            "title": f"向上融合生长正 {sides_pb} 边形扳手柱（对边宽 {af_pb:g} · 高 {h_pb:g} mm）",
+            "menu": "顶面画内切圆多边形 → 特征 → 拉伸凸台（合并结果）",
+            "shortcut": "同轴融合一体",
+            "detail": f"在顶面以原点画对边宽 {af_pb:g} mm 的正 {sides_pb} 边形，向上拉伸 {h_pb:g} mm 合并成型。",
+        })
+
+    elif is_transverse_barrel:
+        ch_val = center_h if center_h > 0 else max(30.0, height)
+        od_val = max(14.0, explicit_d if explicit_d > 0 else 50.0)
+        bl_val = max(12.0, _bdim(clean_main, r"筒长|长|宽", 52.0))
+        web_w = _bdim(clean_main, r"立柱宽|柱宽|颈宽", round(od_val * 0.66, 1))
+        op_cfg = {"op": "add_transverse_barrel", "center_h": ch_val, "outer_d": od_val, "length": bl_val, "web_w": web_w}
+        steps.append({
+            "step": 1, "phase": "轴承圆筒",
+            "title": f"在底板上方中心高 {ch_val:g} mm 处架设 Ø{od_val:g}×长{bl_val:g} 横向圆筒与连接立柱",
+            "menu": "前视基准面画圆筒外圆+支撑立柱 → 两侧对称拉伸（合并结果）",
+            "shortcut": "中面对称拉伸",
+            "detail": f"在前视基准面距底面 {ch_val:g} mm 处画 Ø{od_val:g} 圆及下方立柱，对称拉伸 {bl_val:g} mm 并合并结果。",
+        })
+
+    elif is_rib_op:
+        rt_val = max(2.0, _bdim(clean_main, r"左右厚|筋厚|厚度|厚|宽", 8.0))
+        sym = any(k in desc for k in ("左右", "前后两个大面", "两侧", "两边", "对称", "双", "两块", "各焊", "各贴"))
+        flush_outer = any(k in desc for k in ("最外侧贴边", "贴边各", "左右外侧贴边"))
+        front_back = any(k in desc for k in ("前后两个大面", "前后两侧", "前后对称各贴"))
+        run_l = _bdim(desc, r"往前.*?伸|往外.*?伸|底板伸", 0.0)
+        rise_h = _bdim(desc, r"往上.*?爬|竖板爬", 0.0)
+        op_cfg = {
+            "op": "add_symmetric_ribs",
+            "thickness": rt_val,
+            "symmetric": sym,
+            "flush_outer_x": flush_outer,
+            "front_back": front_back,
+            "run_len": run_l,
+            "rise_h": rise_h,
+        }
+        steps.append({
+            "step": 1, "phase": "加强筋板",
+            "title": f"添加{'双侧对称' if sym else '中央'}三角形加强筋（厚 {rt_val:g} mm）",
+            "menu": "基准面画斜撑三角形 → 特征 → 筋 / 拉伸凸台（合并结果）",
+            "shortcut": "嵌入微重叠防零厚",
+            "detail": f"连接底板顶面与立柱/竖板外壁生成厚 {rt_val:g} mm 的三角形补强肋板。",
+        })
+
+    elif is_keyway:
+        kw = max(2.0, _bdim(clean_main, r"键宽|槽宽|宽", 6.0))
+        kd = max(1.0, _bdim(clean_main, r"往孔外深|往下算深|键深|槽深|深", 3.0))
+        kl = _bdim(clean_main, r"槽长|键长|长", 0.0)
+        is_ext_shaft_kw = any(k in desc for k in ("轴的侧面", "外圆面", "轴外圆", "轴侧面", "那段轴")) or (kl > 0 and "孔" not in desc)
+        op_cfg = {
+            "op": "cut_keyway",
+            "width": kw,
+            "depth": kd,
+            "length": kl,
+            "external_shaft": is_ext_shaft_kw,
+            "target_segment_d": anchors.get("target_segment_d", 0.0),
+        }
+        steps.append({
+            "step": 1, "phase": "外轴平键槽" if is_ext_shaft_kw else "内孔平键槽",
+            "title": (
+                f"在外圆轴段铣削平键槽（长 {kl:g} × 宽 {kw:g} × 深 {kd:g} mm）"
+                if is_ext_shaft_kw
+                else f"在中心轴孔内壁拉削贯穿平键槽（宽 {kw:g} × 深 {kd:g} mm）"
+            ),
+            "menu": "切平面/端面画键槽轮廓 → 特征 → 拉伸切除",
+            "shortcut": "外轴定深铣 / 内孔贯穿拉",
+            "detail": "对准轴心对称画出键槽宽度与深度轮廓，拉伸切除成型。",
+        })
+
+    elif is_outer_groove:
+        gw = max(1.5, _bdim(clean_main, r"上下宽|槽宽|口宽|宽", 6.0))
+        gd = max(1.0, _bdim(clean_main, r"往里深|槽深|深", 3.0))
+        is_v = any(k in full_low for k in ("v型", "v带", "v槽", "皮带", "锥槽", "梯形槽"))
+        op_cfg = {
+            "op": "cut_outer_groove",
+            "width": gw,
+            "depth": gd,
+            "v_shape": is_v,
+            "y_from_top": anchors.get("y_from_top", 0.0),
+            "y_from_bottom": anchors.get("y_from_bottom", 0.0),
+        }
+        steps.append({
+            "step": 1, "phase": "外圆环槽",
+            "title": f"在外圆柱周面车削一圈{'V型皮带槽' if is_v else '矩形环槽/油槽'}（宽 {gw:g} × 深 {gd:g} mm）",
+            "menu": "轴向剖面画旋转中心线 + 外壁槽截面 → 特征 → 旋转切除 360°",
+            "shortcut": "旋转切除 360°",
+            "detail": "在通过轴心的基准面上贴外圆边线画环槽截面，绕中心轴旋转切除 360°。",
+        })
+
+    elif is_annular_pocket:
+        od_p = max(16.0, _bdim(clean_main, r"外径|大径", 90.0))
+        id_p = max(8.0, inner_d if inner_d > 0 else round(od_p * 0.48, 1))
+        dp_p = max(1.5, depth if depth > 0 else 5.0)
+        dbl = any(k in desc for k in ("顶面和底面", "上下两面", "两面", "两侧", "双面", "各挖"))
+        op_cfg = {"op": "cut_annular_pocket", "outer_d": od_p, "inner_d": id_p, "depth": dp_p, "both_sides": dbl}
+        steps.append({
+            "step": 1, "phase": "环形减重腔",
+            "title": f"{'双面' if dbl else '端面'}车削环形腹板凹腔（Ø{id_p:g}~Ø{od_p:g} · 深 {dp_p:g} mm）",
+            "menu": "端面同心双圆 → 特征 → 拉伸切除（或旋转切除）",
+            "shortcut": "留出中心轮毂与外缘",
+            "detail": f"画内径 Ø{id_p:g}、外径 Ø{od_p:g} 同心圆环定深切除 {dp_p:g} mm。",
+        })
+
+    elif is_obround:
+        sw = max(3.0, _bdim(clean_main, r"槽宽|宽度|宽", width if width < 30 else 10.0))
+        sl = _bdim(desc, r"总长|槽长", 0.0)
+        if sl <= 0:
+            c_dist = _bdim(desc, r"圆心距", 0.0)
+            if c_dist > 0:
+                sl = c_dist + sw
+        if sl <= 0:
+            sl = max(10.0, _bdim(clean_main, r"长度|长", length if length > 12 else 40.0))
+        if sw >= sl:
+            sl = sw * 2.5
+        twin_check = re.sub(r"(?:左右|前后|两头)两个半圆[^，,]*", " ", desc)
+        twin = (
+            "两条" in twin_check
+            or "两个腰" in twin_check
+            or "双腰" in twin_check
+            or anchors.get("sym_z_spacing", 0.0) > 0
+            or anchors.get("sym_x_spacing", 0.0) > 0
+        )
+        along_ax = "z" if ("前后方向" in desc or "顺着宽" in desc) else "x"
+        op_cfg = {
+            "op": "cut_obround_slot",
+            "slot_len": sl,
+            "slot_w": sw,
+            "depth": depth,
+            "axis": axis,
+            "along": along_ax,
+            "twin": twin,
+            "off_x": off_x,
+            "off_y": off_y,
+            "anchors": anchors,
+        }
+        steps.append({
+            "step": 1, "phase": "腰型长圆槽",
+            "title": f"切除{'前后对称双' if twin else ''}腰型长圆通孔（总长 {sl:g} × 槽宽 {sw:g} mm）",
+            "menu": "草图『直槽口 (Straight Slot)』→ 特征 → 拉伸切除",
+            "shortcut": "两头半圆相切直槽",
+            "detail": f"使用直槽口绘制总长 {sl:g}（圆心距 {sl-sw:g} + 两端 R{sw/2:g} 半圆）、宽 {sw:g} mm 的腰型孔并完全贯穿切除。",
+        })
+
+    elif is_dimple_cut:
+        r_dim = explicit_r if explicit_r > 0 else max(4.0, diam / 2.0)
+        op_cfg = {"op": "cut_hemisphere_dimple", "radius": r_dim, "off_x": off_x}
+        steps.append({
+            "step": 1, "phase": "半球窝切除",
+            "title": f"在顶面中心旋转切除 R{r_dim:g} mm 半球窝",
+            "menu": "前视基准面画 90° 四分之一圆扇形 → 特征 → 旋转切除 360°",
+            "shortcut": "旋转切除挖球窝",
+            "detail": f"在前视基准面从顶面中心向下画半径 R{r_dim:g} mm 的 90° 扇形，绕中心轴旋转切除 360°。",
+        })
+
+    elif is_linear_pat:
+        is_slot_pat = any(k in desc for k in ("槽", "缝", "鳍片", "百叶")) and not any(k in clean_main for k in ("圆通孔", "圆孔", "盲孔"))
+        side_wall_vent = ("左右两侧" in desc and "侧壁" in desc and is_slot_pat)
+        hd_lp = max(1.5, (_bdim(clean_main, r"槽宽|缝宽|宽", lr_wid if lr_wid > 0 else width)) if is_slot_pat else diam)
+        sl_lp = max(hd_lp * 1.5, _bdim(clean_main, r"总高|总长|前后长|槽长|长", fb_len if fb_len > 0 else length)) if is_slot_pat else 0.0
+        only_top_wall = any(k in desc for k in ("切穿顶盖", "顶盖", "顶壳"))
+        through_top_channel = any(k in desc for k in ("鳍片", "散热深槽", "散热槽", "切通")) and depth > 0 and not only_top_wall and not side_wall_vent
+        m_lcb = re.search(r"扩.*?(?:直径|外径)\s*(\d+(?:\.\d+)?).*?深\s*(\d+(?:\.\d+)?)", desc)
+        op_cfg = {
+            "op": "cut_linear_holes",
+            "count": max(2, min(25, count)),
+            "hole_d": hd_lp,
+            "slot_len": sl_lp,
+            "depth": depth,
+            "spacing": spacing,
+            "axis": "x" if side_wall_vent else axis,
+            "side_wall_vent": side_wall_vent,
+            "only_top_wall": only_top_wall,
+            "through_channel": through_top_channel,
+            "cbore_d": float(m_lcb.group(1)) if m_lcb else 0.0,
+            "cbore_h": float(m_lcb.group(2)) if m_lcb else 0.0,
+            "anchors": anchors,
+        }
+        steps.append({
+            "step": 1, "phase": "线性阵列特征",
+            "title": f"等距一字排开切除 {op_cfg['count']} 处{'平行散热条槽' if is_slot_pat else f'Ø{hd_lp:g} 圆孔'}",
+            "menu": "先切第 1 处 → 顶部『特征 → 线性阵列』",
+            "shortcut": "等间距线性阵列",
+            "detail": f"按中心间距 {spacing or '自动均布'} mm 线性排列切除 {op_cfg['count']} 处特征。",
+        })
+
+    elif is_radial_lugs:
+        lw = max(4.0, width if re.search(r"宽\s*\d", clean_main) else 12.0)
+        ll = max(5.0, _bdim(clean_main, r"伸出|长出|耳长|长", 18.0))
+        lt = max(2.0, thickness if re.search(r"厚\s*\d", clean_main) else 8.0)
+        op_cfg = {"op": "add_radial_lugs", "count": max(2, min(24, count)), "lug_w": lw, "lug_len": ll, "lug_t": lt}
+        steps.append({
+            "step": 1, "phase": "圆周外凸耳",
+            "title": f"沿外周均布长出 {op_cfg['count']} 个径向凸耳（宽 {lw:g} × 伸出 {ll:g} mm）",
+            "menu": "拉伸单个凸耳（合并结果）→ 特征 → 圆周阵列 360°",
+            "shortcut": "圆周阵列",
+            "detail": f"向外拉伸 1 个凸耳并嵌入主体融合，再圆周均布阵列 {op_cfg['count']} 份。",
+        })
+
+    elif is_slope_cut:
+        sx = _bdim(desc, r"顶面往里退|往里退|水平退|宽", width if width > 0 else 16.0)
+        sy = _bdim(desc, r"侧面往下退|往下退|竖直退|高", sx)
+        corner_side = "left" if "左" in desc else ("right" if "右" in desc else position)
+        op_cfg = {"op": "cut_slope_wedge", "side": corner_side, "width": max(2.0, sx), "height": max(2.0, sy)}
+        steps.append({
+            "step": 1, "phase": "斜坡切削",
+            "title": f"沿{'左侧' if corner_side == 'left' else '外侧'}顶边斜切 {sx:g} × {sy:g} mm 导向斜面",
+            "menu": "前视基准面画直角三角形 → 特征 → 拉伸切除（完全贯穿-两者）",
+            "shortcut": "剖面三角形斜切",
+            "detail": f"在前视基准面顶角按水平退 {sx:g} mm、向下退 {sy:g} mm 连斜线封闭外角，双向贯穿切除。",
+        })
+
     elif is_slice:
         op_cfg = {"op": "cut_slice", "side": position, "trim_mm": depth}
         side_cn = {"bottom": "下半部分/底部", "top": "上半部分/顶部", "left": "左半部分", "right": "右半部分"}.get(position, "下半部分")
         steps.append({
-            "step": 1,
-            "phase": "追加切除",
-            "title": f"在当前模型上切平 {side_cn}" + (f"（削去 {depth:g} mm）" if depth > 0 else "（沿中心面切半）"),
+            "step": 1, "phase": "平面切半",
+            "title": f"切平当前模型的{side_cn}",
             "menu": "前视基准面画遮罩矩形 → 特征 → 拉伸切除（完全贯穿-两者）",
-            "shortcut": "球面/曲面切平底神技",
-            "detail": (
-                "1. 在已有球体或曲面上做平底，不需要新建基准面！直接选穿过中心的『前视基准面』进草图；\n"
-                f"2. 画一个覆盖住 {side_cn} 的大矩形，点击『特征 → 拉伸切除』，方向 1 和方向 2 都选**完全贯穿**，一刀切出平整底面！"
-            ),
+            "shortcut": "曲面切平底",
+            "detail": f"框住{side_cn}双向完全贯穿切除得到平整切面。",
         })
+
     elif is_bolt_circle:
-        op_cfg = {"op": "cut_bolt_circle", "hole_d": max(1.5, diam), "count": max(3, min(24, hole_count)), "pcd": pcd}
+        start_ang = 45.0 if any(k in desc for k in ("45度", "斜对角")) else 0.0
+        op_cfg = {"op": "cut_bolt_circle", "hole_d": max(1.5, diam), "count": max(3, min(24, count)), "pcd": pcd, "axis": axis, "start_angle_deg": start_ang}
         steps.append({
-            "step": 1,
-            "phase": "追加孔系",
-            "title": f"在当前模型上追加 {op_cfg['count']}×Ø{op_cfg['hole_d']:g} 圆周均布通孔",
-            "menu": "上视基准面（或顶面）打 1 孔 → 特征 → 圆周阵列（或同草图均布切除）",
-            "shortcut": "完全贯穿-两者",
-            "detail": (
-                f"1. 选『上视基准面』（或零件顶面）进入草图，在半径 {(pcd/2 if pcd>0 else 'R_节圆')} 处画 Ø{op_cfg['hole_d']:g} mm 圆；\n"
-                f"2. 用『特征 → 拉伸切除（完全贯穿-两者）』切穿，再用『圆周阵列』等间距复制 {op_cfg['count']} 个。"
-            ),
+            "step": 1, "phase": "圆周孔系",
+            "title": f"绕中心节圆 Ø{pcd or 0:g} 均匀打 {op_cfg['count']}×Ø{op_cfg['hole_d']:g} mm 通孔",
+            "menu": "打第 1 个孔 → 特征 → 圆周阵列 360°",
+            "shortcut": "等间距 360° 阵列",
+            "detail": f"在分布圆上切除第 1 个 Ø{op_cfg['hole_d']:g} 通孔，圆周均布阵列 {op_cfg['count']} 个。",
         })
+
     elif is_corner_holes:
-        op_cfg = {"op": "cut_corner_holes", "hole_d": max(1.5, diam)}
+        has_cb = any(k in desc for k in ("沉头", "台阶沉孔", "沉孔", "沉头坑"))
+        m_ccb = re.search(r"扩.*?(?:直径|外径)\s*(\d+(?:\.\d+)?).*?深\s*(\d+(?:\.\d+)?)", desc)
+        cb_d = float(m_ccb.group(1)) if m_ccb else (_bdim(desc, r"扩一圈直径|沉头直径|沉孔直径|大孔直径", round(diam * 1.75, 1)) if has_cb else 0.0)
+        cb_h = float(m_ccb.group(2)) if m_ccb else (_bdim(desc, r"沉头深|沉孔深|扩.*?深", round(diam * 0.85, 1)) if has_cb else 0.0)
+        only_bot_flange = any(k in desc for k in ("底翼板", "最底下那块"))
+        sq_xy = _parse_xyz_shorthand(clean_main) if ("正方形" in desc or "围着" in desc) else None
+        op_cfg = {
+            "op": "cut_corner_holes",
+            "hole_d": max(1.5, diam),
+            "counterbore": has_cb,
+            "cbore_d": cb_d,
+            "cbore_h": cb_h,
+            "only_bottom_flange": only_bot_flange,
+            "axis": "z" if ("竖板上" in desc or "围着这个大圆孔" in desc) else axis,
+            "pitch_u": sq_xy[0] if sq_xy else 0.0,
+            "pitch_v": sq_xy[1] if sq_xy else 0.0,
+            "anchors": anchors,
+        }
         steps.append({
-            "step": 1,
-            "phase": "追加孔系",
-            "title": f"在当前模型四角对称追加 4×Ø{op_cfg['hole_d']:g} 安装通孔",
-            "menu": "顶面/上视基准面 → 构造矩形定四顶点 → 拉伸切除",
-            "shortcut": "构造线矩形一键对称",
-            "detail": "在顶面画一个中心在原点的虚线『构造中心矩形』，在四个顶点各画一个同直径圆（加『相等』约束），拉伸切除选『完全贯穿』。",
+            "step": 1, "phase": "四角安装孔",
+            "title": f"在四角对称打出 4×Ø{op_cfg['hole_d']:g} mm {'沉头' if has_cb else ''}安装孔",
+            "menu": "基准面构造矩形四顶点定位 → 异形孔向导 / 拉伸切除",
+            "shortcut": "四孔对称定位",
+            "detail": "按边距定位四个对称孔心一次切除。",
         })
-    elif is_cut_action and is_rect_shape:
-        op_cfg = {"op": "cut_rect_slot", "length": length, "width": width, "depth": depth, "axis": axis, "off_x": off_x, "off_y": off_y}
+
+    elif is_twin_ears:
+        ew = max(12.0, length if re.search(r"长\s*\d", clean_main) else 32.0)
+        eh = max(15.0, height if re.search(r"高\s*\d", clean_main) else 36.0)
+        et = max(3.0, thickness if re.search(r"厚\s*\d", clean_main) else 8.0)
+        gap_w = max(8.0, _bdim(clean_main, r"间距|间隔|槽宽|中间留", 20.0))
+        op_cfg = {"op": "add_twin_ears", "ear_w": ew, "ear_h": eh, "ear_t": et, "gap": gap_w}
         steps.append({
-            "step": 1,
-            "phase": "追加挖槽",
-            "title": f"在当前模型上切除矩形方孔/方槽（{length:g} × {width:g} mm" + (f" · 深 {depth:g} mm）" if depth > 0 else " · 完全贯穿）"),
-            "menu": "中心基准面（或顶面）→ 中心矩形 → 特征 → 拉伸切除",
-            "shortcut": "完全贯穿-两者",
-            "detail": (
-                "★ 在球体或曲面中间挖方孔技巧：球面没有平面可点时，直接点左侧特征树里的『上视基准面』（或前视基准面）画中心矩形，"
-                "然后用『拉伸切除』勾选方向1+方向2**完全贯穿-两者**，就能从球心向两侧双向切穿！"
-            ),
+            "step": 1, "phase": "双耳立板",
+            "title": f"在顶面向上对称立起两块平行耳板（高 {eh:g} · 厚 {et:g} · 间距 {gap_w:g} mm）",
+            "menu": "顶面画对称双矩形 → 特征 → 拉伸凸台（合并结果）",
+            "shortcut": "双耳镜像对称",
+            "detail": f"关于中心对称画两块厚 {et:g}、间距 {gap_w:g} mm 的矩形向上拉伸 {eh:g} mm。",
         })
+
+    elif is_split_slit or is_cross_slots or (is_cut_action and is_rect_shape):
+        if is_split_slit:
+            slit_w = max(1.0, _bdim(clean_main, r"缝宽|口宽|槽宽|宽", min(width, 4.0)))
+            op_cfg = {"op": "cut_rect_slot", "width": slit_w, "length": length, "depth": depth, "open_mode": "split_clamp_slit", "side": position}
+            title_s = f"切开宽 {slit_w:g} mm 开口抱紧夹持缝直通中心孔"
+        elif is_cross_slots:
+            cw = max(3.0, _bdim(clean_main, r"槽宽|宽", width))
+            cd = max(2.0, depth if depth > 0 else 6.0)
+            op_cfg = {"op": "cut_rect_slot", "width": cw, "length": length, "depth": cd, "open_mode": "cross_top_slots"}
+            title_s = f"在顶面正交切削十字交叉贯穿槽（宽 {cw:g} × 深 {cd:g} mm）"
+        elif any(k in desc for k in ("侧壁底下", "侧面底下", "贴着最底下敞口边", "走线", "出线")) and any(k in desc for k in ("缺口", "方口", "口")):
+            nw = max(3.0, _bdim(clean_main, r"宽", 16.0))
+            nh = max(3.0, _bdim(clean_main, r"总高|高|深", 12.0))
+            arch_t = any(k in desc for k in ("倒u", "倒U", "半圆拱顶", "拱顶"))
+            op_cfg = {"op": "cut_rect_slot", "width": nw, "height": nh, "depth": depth, "open_mode": "side_bottom_notch", "side": position, "arch_top": arch_t}
+            title_s = f"在侧壁底部正中挖出 {nw:g} × {nh:g} mm {'倒U型' if arch_t else '方形'}走线缺口"
+        else:
+            open_s = "through"
+            slot_span_x = length
+            slot_span_z = width
+            if explicit_bottom_face and any(k in desc for k in ("凹坑", "方坑", "盲坑", "盲槽")) and not any(k in desc for k in ("切通", "贯通", "底槽")):
+                open_s = "bottom_pocket"
+            elif "底" in desc and (depth > 0 or "底槽" in desc or "减重" in desc):
+                open_s = "bottom_through_z"
+                # In "挖一条长60（顺着140方向）、深4毫米的减重底槽", 60 is along X!
+                slot_span_x = _bdim(clean_main, r"左右宽|槽长|长|宽", length)
+            elif any(k in desc for k in ("u型", "u形", "叉口", "从顶面正中间往下", "从顶面往下")) and (depth > 0 or "通槽" in desc):
+                open_s = "top_through_z"
+                slot_span_x = lr_wid if lr_wid > 0 else _bdim(clean_main, r"左右宽|槽宽|宽", width)
+            elif depth > 0:
+                open_s = "top_pocket"
+            op_cfg = {
+                "op": "cut_rect_slot",
+                "length": slot_span_x,
+                "width": slot_span_z,
+                "depth": depth if depth > 0 else 6.0,
+                "open_mode": open_s,
+                "axis": axis,
+                "off_x": off_x,
+                "off_y": off_y,
+            }
+            title_s = f"切除矩形槽/通槽（{slot_span_x:g} × 深 {op_cfg['depth']:g} mm）" if open_s != "through" else f"贯穿切除矩形方孔（{slot_span_x:g} × {slot_span_z:g} mm）"
+
+        steps.append({
+            "step": 1, "phase": "槽口/缺口切除",
+            "title": title_s,
+            "menu": "基准面/表面画矩形轮廓 → 特征 → 拉伸切除",
+            "shortcut": "开口通槽双向贯穿",
+            "detail": "画出矩形槽截面，通槽选『完全贯穿-两者』，盲槽选『给定深度』。",
+        })
+
     elif is_cut_action:
-        op_cfg = {"op": "cut_hole", "hole_d": max(1.5, diam), "depth": depth, "axis": axis, "off_x": off_x, "off_y": off_y}
-        ax_cn = {"y": "上下竖直方向（上视基准面）", "z": "前后水平方向（前视基准面）", "x": "左右横向（右视基准面）"}.get(axis, "上下竖直方向")
+        has_cb = any(k in desc for k in ("沉头", "台阶沉孔", "浅圆沉台", "密封垫圈", "浅平坑", "环形台阶", "扩一圈", "扩一个"))
+        cb_d = 0.0
+        cb_h = 0.0
+        if has_cb:
+            m_cb = re.search(r"(?:扩|浅掏)一?[圈个]?.*?直径\s*(\d+(?:\.\d+)?).*?深\s*(\d+(?:\.\d+)?)", desc)
+            if m_cb:
+                cb_d, cb_h = float(m_cb.group(1)), float(m_cb.group(2))
+            else:
+                cb_d = _bdim(desc, r"沉头直径|台阶直径|沉孔直径|大孔直径", round(diam * 1.6, 1))
+                cb_h = _bdim(desc, r"沉头深|沉孔深|台阶深", 4.0)
+
+        only_wall = any(k in desc for k in ("顶盖", "侧壁")) and depth <= 0
+        op_cfg = {
+            "op": "cut_hole",
+            "hole_d": max(1.2, diam),
+            "depth": depth,
+            "axis": axis,
+            "entry_side": entry_side,
+            "off_x": off_x,
+            "off_y": off_y,
+            "cbore_d": cb_d,
+            "cbore_h": cb_h,
+            "only_wall": only_wall,
+            "symmetric_lr": bool("左右两头" in desc and "各打" in desc),
+            "anchors": anchors,
+        }
         steps.append({
-            "step": 1,
-            "phase": "追加打孔",
-            "title": f"在当前模型上沿{ax_cn[:4]}打 Ø{op_cfg['hole_d']:g} mm " + (f"深 {depth:g} mm 盲孔" if depth > 0 else "贯穿圆孔"),
-            "menu": f"选『{ax_cn[7:-1]}』画圆 → 特征 → 拉伸切除",
-            "shortcut": "曲面零件选基准面打孔",
-            "detail": (
-                f"1. 如果第 1 步画的是球体或圆柱侧面，点不到平面？直接点左侧特征树里的**{ax_cn[7:-1]}**进入草图！\n"
-                f"2. 在 ({off_x:g}, {off_y:g}) 位置画直径 Ø{op_cfg['hole_d']:g} mm 的圆；\n"
-                "3. 点击『特征 → 拉伸切除』，终止条件选**完全贯穿-两者（Through All - Both）**，直接双向贯穿整个实体！"
+            "step": 1, "phase": "孔系/止口切除",
+            "title": f"切除 Ø{op_cfg['hole_d']:g} mm " + (
+                f"通孔 + Ø{cb_d:g}×深{cb_h:g} 台阶沉孔" if has_cb else (f"定深 {depth:g} mm 盲孔/止口" if depth > 0 else "贯穿圆孔")
             ),
+            "menu": "特征 → 异形孔向导 / 画圆拉伸切除",
+            "shortcut": "相对边缘精准定位",
+            "detail": f"按指定基准边距离定位圆心画 Ø{op_cfg['hole_d']:g} mm 圆，{'给定深度 ' + str(depth) + ' mm' if depth > 0 else '完全贯穿'}切除。",
         })
+
     elif is_sphere_shape:
-        r_sph = explicit_r if explicit_r > 0 else max(5.0, diam / 2.0)
+        r_sph = explicit_r if explicit_r > 0 else max(4.0, diam / 2.0)
         op_cfg = {"op": "add_sphere_boss", "radius": r_sph, "position": position}
         steps.append({
-            "step": 1,
-            "phase": "追加球头",
-            "title": f"在当前模型{('底部' if position=='bottom' else '顶部')}融合叠加 R{r_sph:g} 圆球头",
-            "menu": "前视基准面画半圆（略微嵌入原实体）→ 旋转凸台（勾选合并结果）",
-            "shortcut": "勾选『合并结果』焊成一体",
-            "detail": "在前视基准面过中心画竖直旋转轴，在原模型顶端画闭合半圆（让球心稍微压入原模型顶面 1~2mm 保证无零厚度接触），勾选『合并结果』旋转 360° 即可无缝长在一起！",
+            "step": 1, "phase": "叠加圆球",
+            "title": f"融合生长 R{r_sph:g} mm 圆球头",
+            "menu": "前视基准面画半圆 → 旋转凸台 360°（合并结果）",
+            "shortcut": "微嵌入融合",
+            "detail": "画闭合半圆略微嵌入接触面，旋转 360° 合并为单一实体。",
         })
+
     elif is_rect_shape:
-        eff_t = thickness if re.search(r"厚\s*\d", desc) else height
-        op_cfg = {"op": "add_box_boss", "length": length, "width": width, "height": eff_t, "position": position}
-        pos_cn = "底部下方" if position == "bottom" else "顶部上方"
+        eff_l = ax_dx if ax_dx else (xyz[0] if xyz else _bdim(clean_main, r"长", length))
+        eff_w = ax_dz if ax_dz else (xyz[1] if xyz else _bdim(clean_main, r"宽", width))
+        eff_h = ax_dy if ax_dy else _bdim(thick_src, r"往上升高|往上高|往上长|高|厚", height if re.search(r"高\s*\d", clean_main) else thickness)
+        op_cfg = {"op": "add_box_boss", "length": eff_l, "width": eff_w, "height": eff_h, "position": position}
         steps.append({
-            "step": 1,
-            "phase": "追加方块/底座",
-            "title": f"在当前模型{pos_cn}融合叠加矩形结构（{length:g}×{width:g}×厚{eff_t:g} mm）",
-            "menu": "基准面草图 → 特征 → 拉伸凸台（务必勾选『合并结果』！）",
-            "shortcut": "与曲面略微相交防零厚报错",
-            "detail": (
-                "★ 曲面与平面拼接避坑：如果第 1 步是球体，在球最底端相切处直接画底座会报『零厚度几何体』错误！\n"
-                "正确做法是让底座顶面稍微往上吃进球体底部 1~2mm（形成相贯面），并确保勾选**合并结果（Merge result）**，两者就会完美焊成单一实体！"
-            ),
+            "step": 1, "phase": "叠加方柱/凸台",
+            "title": f"融合叠加矩形凸台墩子（{eff_l:g} × {eff_w:g} × 高 {eff_h:g} mm）",
+            "menu": "表面画中心矩形 → 特征 → 拉伸凸台（勾选合并结果）",
+            "shortcut": "勾选合并结果",
+            "detail": f"在目标表面居中画 {eff_l:g}×{eff_w:g} mm 矩形，向外拉伸 {eff_h:g} mm 并合并为一体。",
         })
+
+    elif any(k in clean_main for k in ("圆", "柱", "杆", "棒", "管", "盘", "法兰", "轮毂", "凸台", "立", "长出", "鼓出", "接出", "接一", "加")):
+        is_end_flange = any(k in clean_main for k in ("法兰", "圆饼", "圆盘"))
+        eff_h = (
+            _bdim(clean_main, r"往上长|往上高|往外凸出|凸出|长|高|伸出", 0.0)
+            or (thickness if (is_end_flange and re.search(r"厚\s*\d", clean_main)) else height)
+        )
+        eff_pos = position if position in ("end_a", "end_b", "bottom", "left", "right", "front", "back") else (
+            entry_side if entry_side != "top" else "top"
+        )
+        op_cfg = {
+            "op": "add_cylinder_boss",
+            "outer_d": max(4.0, diam),
+            "inner_d": inner_d,
+            "height": max(2.0, eff_h),
+            "position": eff_pos,
+            "both_sides": both_sides,
+            "is_end_cap": is_end_flange,
+            "off_x": off_x,
+            "off_z": off_y,
+        }
+        steps.append({
+            "step": 1, "phase": "叠加圆柱/轮毂",
+            "title": f"{'双面对称' if both_sides else ''}融合生长 Ø{op_cfg['outer_d']:g} × {op_cfg['height']:g} mm 圆柱/轮毂",
+            "menu": "端面画同心圆 → 特征 → 拉伸凸台（勾选合并结果）",
+            "shortcut": "同轴融合一体",
+            "detail": f"在目标端面以轴心画 Ø{op_cfg['outer_d']:g} mm 圆，向外拉伸 {op_cfg['height']:g} mm 并合并结果。",
+        })
+
     else:
-        eff_h = height if re.search(r"(?:高|长|伸出)\s*\d", desc) else max(15.0, thickness)
-        op_cfg = {"op": "add_cylinder_boss", "outer_d": max(4.0, diam), "height": eff_h, "position": position}
-        pos_cn = {"bottom": "底部向下", "right": "右侧横向", "left": "左侧横向"}.get(position, "顶部向上")
+        op_cfg = None
         steps.append({
-            "step": 1,
-            "phase": "追加圆柱凸台",
-            "title": f"在当前模型{pos_cn}融合生长 Ø{op_cfg['outer_d']:g} × 高 {eff_h:g} mm 圆柱凸台",
-            "menu": "平面/中截面草图 → 特征 → 拉伸/旋转凸台（勾选『合并结果』）",
-            "shortcut": "嵌入相交自动融合",
-            "detail": (
-                "1. 若原零件顶面是平面：直接点击顶面 → 新建草图画圆 → 向上拉伸并勾选『合并结果』；\n"
-                "2. 若原零件是球体/曲面：用前视基准面画矩形绕中心线『旋转凸台』，或从内部基准面向上拉伸穿出球面，勾选『合并结果』即可无缝融合！"
-            ),
+            "step": 1, "phase": "补充尺寸提示",
+            "title": "未能从该句提取出明确的几何动作，请补充形状词与毫米尺寸",
+            "menu": "支持：打孔/盲孔/沉头孔/圆周孔/一排槽/腰型孔/键槽/燕尾槽/油槽/球窝/斜切/扳手扁位/圆柱/方墩/加强筋/圆角/倒角/抽壳",
+            "shortcut": "带尺寸更精准",
+            "detail": "例如：『底面正中间挖直径90深4的浅圆坑』『根部磨R5圆角，顶上内孔口削C2斜角』。",
         })
+
+    return op_cfg, steps, used_end
+
+
+def parse_incremental_step(description: str) -> Dict[str, Any]:
+    """Parse single-action OR multi-clause colloquial follow-up step(s) stacked onto the active part."""
+    desc = (description or "").strip()
+    if not desc:
+        desc = INCREMENTAL_STEP_TEMPLATES[0]["prompt"]
+
+    sub_clauses = _split_compound_clauses(desc)
+    op_cfgs: List[Dict[str, Any]] = []
+    all_steps: List[Dict[str, Any]] = []
+    prev_end = ""
+
+    for sc in sub_clauses:
+        cfg, st_list, used_end = _parse_single_incremental_clause(sc, prev_end_pos=prev_end)
+        if used_end:
+            prev_end = used_end
+        if cfg is not None:
+            op_cfgs.append(cfg)
+        for st in st_list:
+            all_steps.append({
+                "step": len(all_steps) + 1,
+                "phase": st["phase"],
+                "title": st["title"],
+                "menu": st["menu"],
+                "shortcut": st["shortcut"],
+                "detail": st["detail"],
+            })
+
+    tips = ["连续叠加模式：直接在当前激活零件上追加特征（随时可点『↩ 撤销上步』回退）！"]
+    if len(op_cfgs) > 1:
+        tips.insert(0, f"复合叠加识别：已将该句自动拆解为 {len(op_cfgs)} 个连续三维特征，将按顺序一气呵成叠加到当前零件上！")
 
     return {
         "input_description": desc,
         "is_incremental": True,
         "order_tips": tips,
-        "steps": steps,
-        "op_cfg": op_cfg,
+        "steps": all_steps,
+        "op_cfg": op_cfgs[0] if op_cfgs else None,
+        "op_cfgs": op_cfgs,
     }
 
 
 # ============================================================================
-# 2. Colloquial SolidWorks Feature & Menu Finder ("那个功能在哪？")
+# 3. Primary Base Solid Clause Parser + Multi-Clause Pipeline Orchestrator
+# ============================================================================
+def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]], List[str], Dict[str, Any]]:
+    """Parse the primary base solid clause into (live_builder, tutorial_steps, warnings, extracted_params)."""
+    raw_main, paren_txt = _split_main_and_parens(desc)
+    clean_main = _strip_reference_context_numbers(raw_main)
+    low = clean_main.lower()
+    full_low = desc.lower()
+
+    all_nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", low)]
+    first_num = all_nums[0] if all_nums else 50.0
+    xyz = _parse_xyz_shorthand(clean_main)
+    ax_dx, ax_dz, ax_dy = _extract_explicit_axis_dims(clean_main)
+
+    side_len = _bdim(clean_main, r"边长|棱长|正方体|立方体|正方块", first_num)
+    base_thick_src = re.sub(r"(?:前后|左右)\s*(?:也是)?\s*(?:厚\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:毫米|mm)?厚)", " ", clean_main)
+    length = ax_dx if ax_dx else (xyz[0] if xyz else _bdim(clean_main, r"总长|拉一段长|长度|长", 80.0))
+    width = ax_dz if ax_dz else (xyz[1] if xyz else _bdim(clean_main, r"总宽|宽度|宽|对边宽|对边", 50.0))
+    thickness = (xyz[2] if (xyz and xyz[2] is not None) else 0.0) or _bdim(base_thick_src, r"齿宽厚|齿宽|上下总厚|底厚|板厚|厚度|厚", 8.0)
+    height = ax_dy if ax_dy else ((xyz[2] if (xyz and xyz[2] is not None) else 0.0) or _bdim(clean_main, r"截面总高|竖直高|上下高|总高|竖板高|柱高|锥高|管长|高度|高", 45.0))
+
+    explicit_r = _bdim(clean_main, r"球?半径", 0.0)
+    if explicit_r <= 0 and "圆角" not in clean_main:
+        explicit_r = _extract_number(r"(?:^|[^\u4e00-\u9fa5a-zA-Z])[rR]\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
+    explicit_d = _bdim(clean_main, r"顶上大口外径|大口外径|底面直径|下底直径|底盘直径|圆盘直径|外径|大径|底径|直径|球径|圆饼|圆柱|圆筒|圆管|主管|轮坯|皮带轮", 0.0)
+    if explicit_d <= 0:
+        explicit_d = _extract_number(r"[øØΦ]\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
+
+    if explicit_d > 0:
+        outer_d = explicit_d
+        radius = explicit_d / 2.0
+    elif explicit_r > 0:
+        radius = explicit_r
+        outer_d = explicit_r * 2.0
+    else:
+        outer_d = first_num if all_nums else 60.0
+        radius = outer_d / 2.0
+
+    top_d = _bdim(desc, r"底下小口外径|小口外径|上底直径|顶面直径|顶径|小径|上口直径", 0.0)
+    top_r = _bdim(desc, r"上底半径|顶半径|小口半径", 0.0)
+    if top_r > 0 and top_d <= 0:
+        top_d = top_r * 2.0
+
+    boss_d = _bdim(clean_main, r"凸起外径|凸台直径|中段直径", round(outer_d * 0.52, 1))
+    inner_r = _bdim(clean_main, r"内半径", 0.0)
+    inner_d = _bdim(clean_main, r"内径|内孔|轴孔|中心孔|通孔直径", inner_r * 2.0)
+    wall_t = _bdim(desc, r"壁厚都统一留|壁厚统一留|壁厚|壳厚|管壁|留", 0.0)
+    fillet_r = _bdim(desc, r"圆角", 3.0)
+    chamfer_c = _bdim(clean_main, r"倒角|斜角", 1.0)
+
+    m_screw = re.search(r"m(\d+(?:\.\d+)?)", low)
+    screw_m = float(m_screw.group(1)) if m_screw else 4.0
+    hole_cnt_m = re.search(r"(\d+)\s*[个处]\s*(?:m\d+|沉头|安装|通|小)?[孔洞眼]", low)
+    hole_count = int(hole_cnt_m.group(1)) if hole_cnt_m else (6 if ("均布" in desc or "一圈" in desc) else 4)
+
+    # Archetype classification (specific shapes first!)
+    is_gear = any(k in desc for k in ("齿轮", "直齿轮", "齿盘"))
+    is_star = any(k in desc for k in ("五角星", "六角星", "星形"))
+    is_dumbbell = any(k in desc for k in ("哑铃", "两头大中间细", "葫芦"))
+    is_link_arm = any(k in desc for k in ("连杆", "摇臂", "曲柄", "两头大圆", "两头圆")) and not is_dumbbell
+    is_shaft = any(k in desc for k in ("阶梯轴", "传动轴", "阶梯圆轴", "中间粗两头细")) and not is_gear and "定位轴肩" not in desc and "端盖" not in desc and "法兰" not in desc
+    is_sphere = any(k in clean_main for k in ("球", "半球", "球体", "圆球", "球壳")) and "球窝" not in clean_main
+    is_torus = any(k in clean_main for k in ("圆环", "甜甜圈", "o型圈", "o形圈", "胶圈", "环体")) and "法兰" not in clean_main
+    is_funnel = "漏斗" in desc
+    is_cone = any(k in clean_main for k in ("圆锥", "圆台", "锥体", "锥形", "喇叭")) or is_funnel
+    is_cube = any(k in clean_main for k in ("正方体", "立方体", "正方块"))
+    is_polygon = any(k in clean_main for k in ("六角", "六边形", "六棱柱", "螺母", "八角", "八棱柱", "五边形", "三棱柱", "正多边形", "多棱柱")) and not ("法兰圆饼" in clean_main or "圆形法兰" in clean_main)
+    is_sweep = any(k in clean_main for k in ("弯管", "扫描", "扫掠", "弹簧", "螺旋"))
+    is_cross = ("十字" in desc) and not any(k in full_low for k in ("十字槽", "十字t槽", "十字t型槽", "t型槽", "十字通槽"))
+    is_h_beam = any(k in full_low for k in ("工字", "h型", "h形"))
+    is_trapezoid = any(k in clean_main for k in ("梯形", "燕尾块")) and "燕尾槽" not in clean_main
+    is_wedge = any(k in clean_main for k in ("楔形", "斜坡块", "三角块", "直角三角")) and "加强筋" not in clean_main
+    is_semi_cyl = any(k in clean_main for k in ("半圆柱", "拱门", "拱形", "d型轴"))
+    is_u_channel = any(k in low for k in ("u型", "u形", "凹槽", "槽钢", "c型槽")) and "叉头" not in clean_main and "通槽" not in clean_main
+    is_t_bracket = (
+        any(k in low for k in ("t型", "t形", "丁字"))
+        and "t槽" not in low
+        and not any(k in clean_main for k in ("底下是一块", "底下先铺", "底板"))
+    )
+    is_l_bracket = any(k in low for k in ("l型", "l形", "直角支架", "角码", "角铁")) or ("支架" in clean_main and "竖板" in desc)
+    is_flange = (
+        (any(k in clean_main for k in ("法兰", "法兰盘", "端盖", "带底盘轴套")) or ("轴套" in clean_main and "底盘" in clean_main))
+        and not is_cross and not is_funnel and not is_polygon
+        and not (has_follow_ups and any(k in clean_main for k in ("圆饼", "圆盘", "大圆法兰底盘", "圆柱", "圆筒", "主管")))
+    )
+    is_cylinder = (
+        any(k in clean_main for k in ("圆柱", "圆棒", "圆杆", "圆棍", "柱子", "圆盘", "圆饼", "大圆法兰底盘", "圆管", "管子", "主管", "空心管", "套筒", "圆筒", "直管", "轮坯", "皮带轮", "带轮", "工作台", "转台", "定位轴肩"))
+        and not is_flange and not is_sweep and not is_shaft and not is_dumbbell and not is_link_arm
+    )
+    is_shell_box = any(k in clean_main for k in ("外壳", "盒子", "收纳盒", "壳体", "防护壳")) and not is_sphere and not is_cylinder and not has_follow_ups
+    is_rect_plate = (
+        any(k in clean_main for k in ("板", "底座", "方块", "方铁块", "方柱", "长方体", "台子", "叉头", "毛坯", "夹持座", "滑块", "散热器", "阀块", "分流块", "盒盖", "外壳", "盒子", "块"))
+        or (xyz is not None)
+        or bool(re.search(r"长\s*\d+.*宽\s*\d+", clean_main))
+    )
+
+    has_hollow = any(k in clean_main for k in ("空心", "薄壁", "掏空", "抽壳", "圆管", "管子", "套筒", "球壳", "漏斗")) or inner_d > 0 or wall_t > 0
+    steps: List[Dict[str, Any]] = [{
+        "step": 1, "phase": "起手基准",
+        "title": "确认毫米单位制（MMGS）并将主草图对称锁定在坐标原点",
+        "menu": "右下角状态栏 → MMGS",
+        "shortcut": "原点锁中心",
+        "detail": "将主轮廓中心锁定在原点并完全定义草图，使前视/上视/右视三大基准面天然成为零件对称中心面。",
+    }]
+    warnings: List[str] = []
+    live_builder: Optional[Dict[str, Any]] = None
+
+    if is_gear:
+        teeth = int(max(6, min(100, _bdim(clean_main, r"齿数|个齿|齿", 18.0))))
+        mod = max(0.8, _bdim(clean_main, r"模数|m=", 3.0))
+        g_thick = max(3.0, _bdim(clean_main, r"齿宽厚|齿宽|厚度|厚", thickness if re.search(r"厚\s*\d", clean_main) else 14.0))
+        # Only cut default bore inside gear if clause 0 itself asked for a bore (otherwise follow-up hubs/bore clauses do it cleanly!)
+        g_bore = inner_d if inner_d > 0 else (round(mod * teeth * 0.25, 1) if not has_follow_ups else 0.0)
+        pitch_d = mod * teeth
+        steps.append({
+            "step": 2, "phase": "直齿轮基体",
+            "title": f"拉伸标准渐开线直齿轮（齿数 z={teeth} · 模数 m={mod:g} · 分度圆 Ø{pitch_d:g} · 齿宽 {g_thick:g} mm）",
+            "menu": "上视基准面生成标准轮齿闭合轮廓 → 特征 → 拉伸凸台（两侧对称）",
+            "shortcut": f"齿顶圆 Ø{mod*(teeth+2):g} / 齿根圆 Ø{mod*(teeth-2.5):g}",
+            "detail": f"围绕原点按齿顶圆 Ø{mod*(teeth+2):g}、分度圆 Ø{pitch_d:g}、齿根圆 Ø{mod*(teeth-2.5):g} 生成 {teeth} 齿对称闭合草图，两侧对称拉伸 {g_thick:g} mm。",
+        })
+        live_builder = {"kind": "gear", "module": mod, "teeth": teeth, "height": g_thick, "bore_d": g_bore}
+        length = width = pitch_d + 2.0 * mod
+        height = g_thick
+
+    elif is_funnel:
+        top_od = max(24.0, _bdim(desc, r"顶上大口外径|大口外径|上口外径|大口直径|上口直径|外径", outer_d))
+        bot_od = max(8.0, _bdim(desc, r"底下小口外径|小口外径|下口外径|小口直径|下口直径", round(top_od * 0.25, 1)))
+        cone_h = max(12.0, _bdim(desc, r"锥斗这段竖直高|锥斗竖直高|锥斗高|竖直高|锥高|高", height))
+        m_flg = re.search(r"(?:往外翻出|翻出一圈|平法兰边)[^，,]*?外径\s*(\d+(?:\.\d+)?)[^，,]*?厚\s*(\d+(?:\.\d+)?)", desc)
+        flange_od = float(m_flg.group(1)) if m_flg else _bdim(desc, r"翻边外径|法兰外径", 0.0)
+        flange_t = float(m_flg.group(2)) if m_flg else _bdim(desc, r"翻边厚|法兰厚", 4.0 if flange_od > 0 else 0.0)
+        m_spt = re.search(r"(?:往下接|出料管|直管).*?(?:长|高)\s*(\d+(?:\.\d+)?)", desc)
+        spout_l = float(m_spt.group(1)) if m_spt else _bdim(desc, r"出料管长|直管长", 0.0)
+        f_wall = max(1.0, wall_t if wall_t > 0 else 2.5)
+        steps.append({
+            "step": 2, "phase": "薄壁漏斗回转",
+            "title": f"单草图旋转一体成型带翻边出料管薄壁圆锥漏斗（总外径 Ø{max(top_od, flange_od):g} · 总高 {cone_h + spout_l:g} · 壁厚 {f_wall:g} mm）",
+            "menu": "前视基准面画竖直旋转轴 + 右侧等壁厚闭合折线剖面 → 特征 → 旋转凸台 360°",
+            "shortcut": "单次旋转免抽壳零破面",
+            "detail": f"在前视基准面右侧依次连接顶部平翻边 Ø{flange_od or top_od:g}、锥斗斜壁（Ø{top_od:g}→Ø{bot_od:g} 高 {cone_h:g}）与底部直管（长 {spout_l:g}），向内偏移壁厚 {f_wall:g} mm 封闭后旋转 360° 一次成型。",
+        })
+        live_builder = {
+            "kind": "funnel",
+            "top_od": top_od,
+            "bot_od": bot_od,
+            "cone_h": cone_h,
+            "flange_od": flange_od,
+            "flange_t": flange_t,
+            "spout_l": spout_l,
+            "wall": f_wall,
+        }
+        length = width = max(top_od, flange_od)
+        height = cone_h + spout_l
+
+    elif is_dumbbell:
+        m_mid = re.search(r"(?:中间|握把)[^，,]*?直径\s*(\d+(?:\.\d+)?)[^，,]*?长\s*(\d+(?:\.\d+)?)", desc)
+        m_end = re.search(r"(?:两头|两端|配重块)[^，,]*?直径\s*(\d+(?:\.\d+)?)[^，,]*?(?:厚|长)\s*(\d+(?:\.\d+)?)", desc)
+        mid_d = float(m_mid.group(1)) if m_mid else _bdim(desc, r"中间直径|握把直径|细杆直径|杆径|小径", 24.0)
+        mid_l = float(m_mid.group(2)) if m_mid else _bdim(desc, r"握把长|中间长", 0.0)
+        end_d = float(m_end.group(1)) if m_end else max(mid_d * 1.5, _bdim(desc, r"配重块直径|两头直径|大头直径|大径|外径|直径", 60.0))
+        end_l = float(m_end.group(2)) if m_end else _bdim(desc, r"配重块厚|两头厚", 0.0)
+        tl = _bdim(desc, r"总长", (mid_l + 2.0 * end_l) if (mid_l > 0 and end_l > 0) else 120.0)
+        if end_l <= 0 and mid_l > 0 and tl > mid_l:
+            end_l = (tl - mid_l) / 2.0
+        elif end_l <= 0:
+            end_l = round(tl * 0.22, 1)
+        steps.append({
+            "step": 2, "phase": "一体回转哑铃",
+            "title": f"用「旋转凸台」一次生成一体式哑铃（总长 {tl:g} · 配重 Ø{end_d:g}×{end_l:g} · 握把 Ø{mid_d:g} mm）",
+            "menu": "前视基准面画中心线 + 半剖工字轮廓 → 旋转凸台 360°",
+            "shortcut": "单次旋转成型",
+            "detail": f"绕水平轴画出两端半径 {end_d/2:g}（宽 {end_l:g}）与中间握把半径 {mid_d/2:g} 的闭合折线，旋转 360° 一体成型。",
+        })
+        live_builder = {"kind": "dumbbell", "total_length": tl, "end_d": end_d, "end_len": end_l, "mid_d": mid_d}
+        length, width, height = tl, end_d, end_d
+
+    elif is_link_arm:
+        cc_l = max(35.0, _bdim(desc, r"中心距|孔距|两头中心距|长", 90.0))
+        d_left = max(18.0, _bdim(desc, r"大头外径|大头直径|左头直径|一头外径|大圆直径|外径", 44.0))
+        d_right = max(14.0, _bdim(desc, r"小头外径|小头直径|右头直径|另一头外径|小圆直径", round(d_left * 0.72, 1)))
+        h_boss = max(8.0, _bdim(desc, r"两端高|圆筒高|凸台高|总厚|高|厚", 22.0))
+        bar_w = max(8.0, _bdim(desc, r"连板宽|杆宽|中间板宽|宽", round(min(d_left, d_right) * 0.65, 1)))
+        bar_t = max(4.0, _bdim(desc, r"连板厚|板厚|杆厚|腹板厚", round(h_boss * 0.5, 1)))
+        b1 = _bdim(desc, r"大头孔径|大孔直径|左孔直径", 0.0)
+        b2 = _bdim(desc, r"小头孔径|小孔直径|右孔直径", 0.0)
+        steps.append({
+            "step": 2, "phase": "摇臂连杆基体",
+            "title": f"对称拉伸大小双圆毂与连接腹板（中心距 {cc_l:g} · 大头 Ø{d_left:g} · 小头 Ø{d_right:g} mm）",
+            "menu": "上视基准面分别对称拉伸两端圆毂与中间连接板（勾选合并结果）",
+            "shortcut": "中心距定双轴基准",
+            "detail": f"在 X=±{cc_l/2:g} 处画 Ø{d_left:g} 与 Ø{d_right:g} 两圆毂拉伸 {h_boss:g} mm，中间用宽 {bar_w:g}×厚 {bar_t:g} mm 腹板嵌入融合。",
+        })
+        live_builder = {
+            "kind": "crank_link",
+            "center_dist": cc_l,
+            "left_od": d_left,
+            "right_od": d_right,
+            "boss_h": h_boss,
+            "bar_w": bar_w,
+            "bar_t": bar_t,
+            "left_id": b1,
+            "right_id": b2,
+        }
+        length = cc_l + (d_left + d_right) / 2.0
+        width = max(d_left, d_right)
+        height = h_boss
+
+    elif is_cross:
+        arm_l = _bdim(desc, r"两条长|横竖长|总长|长", length if length > 30 else 120.0)
+        arm_w = _bdim(desc, r"宽", width if width < arm_l else round(arm_l * 0.38, 1))
+        arm_t = _bdim(clean_main, r"厚|高", thickness)
+        c_fil = _bdim(desc, r"八个直角全倒|直角全倒|圆角", 0.0)
+        if c_fil <= 0:
+            m_cf = re.search(r"直角.*?[rR]\s*(\d+(?:\.\d+)?)", desc)
+            if m_cf:
+                c_fil = float(m_cf.group(1))
+        steps.append({
+            "step": 2, "phase": "十字底盘基体",
+            "title": f"单草图绘制 12 顶点正交十字轮廓并拉伸（臂展 {arm_l:g} × 臂宽 {arm_w:g} × 厚 {arm_t:g} mm）",
+            "menu": "上视基准面画十字交叉矩形并剪裁内部线 → 特征 → 拉伸凸台",
+            "shortcut": "单闭合轮廓零多体",
+            "detail": f"以原点对称画出横竖 {arm_l:g}×{arm_w:g} mm 十字闭合多边形，拉伸 {arm_t:g} mm" + (f" 并为外周 8 条凸直角竖棱倒 R{c_fil:g} 圆角。" if c_fil > 0 else "。"),
+        })
+        live_builder = {"kind": "cross", "arm_span": arm_l, "arm_width": arm_w, "height": arm_t, "outer_fillet_r": c_fil}
+        length, width, height = arm_l, arm_l, arm_t
+
+    elif is_h_beam:
+        beam_l = _bdim(clean_main, r"拉一段长|总长|梁长|长度|长", length if length > 30 else 140.0)
+        tot_h = _bdim(desc, r"截面总高|总高|高", height if height > 20 else 80.0)
+        m_fw = re.search(r"翼板(?:都是|各是|为)?\s*宽\s*(\d+(?:\.\d+)?)\s*[,，、 ]*厚\s*(\d+(?:\.\d+)?)", desc)
+        flange_w = float(m_fw.group(1)) if m_fw else _bdim(desc, r"翼板宽|横翼板宽|宽", width if width > 15 else 60.0)
+        flange_t = float(m_fw.group(2)) if m_fw else _bdim(desc, r"翼板厚|横翼板厚", 12.0)
+        web_t = _bdim(desc, r"腹板厚|竖板厚", 10.0)
+        steps.append({
+            "step": 2, "phase": "工字钢主梁",
+            "title": f"绘制对称工字形 12 顶点截面并对称拉伸（长 {beam_l:g} · 高 {tot_h:g} · 翼板 {flange_w:g}×{flange_t:g} · 腹板厚 {web_t:g} mm）",
+            "menu": "右视基准面画闭合正工字轮廓 → 特征 → 拉伸凸台（两侧对称）",
+            "shortcut": "单草图对称工字",
+            "detail": f"在右视基准面画出上下翼板 {flange_w:g}×{flange_t:g}、中央腹板厚 {web_t:g}、总高 {tot_h:g} mm 的闭合工字截面，两侧对称拉伸 {beam_l:g} mm。",
+        })
+        live_builder = {
+            "kind": "h_beam",
+            "length": beam_l,
+            "total_h": tot_h,
+            "flange_w": flange_w,
+            "flange_t": flange_t,
+            "web_t": web_t,
+        }
+        length, width, height = beam_l, flange_w, tot_h
+
+    elif is_star:
+        pts_n = 6 if "六角星" in desc else 5
+        r_out = max(10.0, radius)
+        h_st = max(3.0, thickness if re.search(r"厚\s*\d", clean_main) else 10.0)
+        steps.append({
+            "step": 2, "phase": "星形拉伸",
+            "title": f"绘制对称 {pts_n} 角星闭合轮廓并拉伸（外接半径 R{r_out:g} · 厚 {h_st:g} mm）",
+            "menu": "上视基准面内外构造圆定顶点 → 拉伸凸台",
+            "shortcut": "交替连星形顶点",
+            "detail": f"以原点交替连接 {pts_n*2} 个内外星角顶点形成闭合多边形，拉伸 {h_st:g} mm。",
+        })
+        live_builder = {"kind": "star", "points": pts_n, "outer_r": r_out, "height": h_st}
+
+    elif is_sphere:
+        is_hemi = "半球" in clean_main
+        r_val = max(2.0, radius)
+        eff_wall = wall_t if (has_hollow and wall_t > 0) else (max(1.5, r_val - inner_d / 2.0) if (has_hollow and 0 < inner_d < r_val * 2) else 0.0)
+        warnings.append("SolidWorks 画球必知：必须画闭合『D字半圆』旋转 360°（画整圆旋转会自相交报错）！")
+        steps.append({
+            "step": 2, "phase": "回转成球",
+            "title": f"画闭合{'90°扇形' if is_hemi else '180°半圆'}旋转 360° 生成{'半球' if is_hemi else '圆球'}（R{r_val:g} / Ø{r_val*2:g} mm）",
+            "menu": "前视基准面 → 中心线 + 半圆弧 → 特征 → 旋转凸台 360°",
+            "shortcut": "半圆旋转成球",
+            "detail": f"过原点画竖直中心线，右侧画半径 R{r_val:g} mm 闭合半圆，点『旋转凸台』360°。",
+        })
+        live_builder = {"kind": "sphere", "radius": r_val, "hemisphere": is_hemi, "wall": round(eff_wall, 2)}
+
+    elif is_torus:
+        tube_d = max(3.0, _bdim(clean_main, r"管径|截面直径|线径|粗", round(radius * 0.35, 1)))
+        major_r = max(tube_d * 0.8, radius)
+        steps.append({
+            "step": 2, "phase": "回转成环",
+            "title": f"偏心小圆绕中心轴旋转 360° 生成圆环（环中心半径 R{major_r:g} · 管径 Ø{tube_d:g} mm）",
+            "menu": "前视基准面 → 竖直中心线 + 右侧偏心圆 → 旋转凸台 360°",
+            "shortcut": "轴圆分离成环",
+            "detail": f"在距竖直中心轴 {major_r:g} mm 处画 Ø{tube_d:g} mm 圆，旋转 360° 成环。",
+        })
+        live_builder = {"kind": "torus", "major_r": major_r, "tube_d": tube_d}
+
+    elif is_cone:
+        r_bot = max(4.0, radius)
+        r_top = max(0.0, top_d / 2.0) if ("圆台" in clean_main or top_d > 0) else 0.0
+        h_cone = max(8.0, height if re.search(r"高\s*\d", clean_main) else r_bot * 1.4)
+        c_wall = wall_t if (has_hollow and wall_t > 0) else 0.0
+        steps.append({
+            "step": 2, "phase": "回转锥台",
+            "title": f"旋转生成{'空心圆台' if c_wall > 0 else ('圆台' if r_top > 0 else '圆锥')}（底 R{r_bot:g}" + (f" · 顶 R{r_top:g}" if r_top > 0 else "") + f" · 高 {h_cone:g} mm）",
+            "menu": "前视基准面画半剖面 → 特征 → 旋转凸台 360°",
+            "shortcut": "半剖直角梯形旋转",
+            "detail": "过原点画竖直旋转轴与右侧半剖轮廓，旋转 360° 一步成型。",
+        })
+        live_builder = {"kind": "cone", "bottom_r": r_bot, "top_r": r_top, "height": h_cone, "wall": c_wall}
+
+    elif is_trapezoid or is_wedge:
+        w_bot = max(12.0, _bdim(clean_main, r"下底宽|底宽|下底|长", length))
+        w_top = 0.0 if is_wedge else max(4.0, _bdim(clean_main, r"上底宽|顶宽|上底", round(w_bot * 0.55, 1)))
+        h_trap = max(8.0, height)
+        extr_d = max(8.0, width)
+        steps.append({
+            "step": 2, "phase": "斜面台体",
+            "title": f"绘制{'直角三角楔块' if is_wedge else f'等腰梯形（下底 {w_bot:g} · 上底 {w_top:g}）'}对称拉伸（高 {h_trap:g} · 宽 {extr_d:g}）",
+            "menu": "前视基准面画梯形/三角形 → 特征 → 拉伸凸台（两侧对称）",
+            "shortcut": "斜侧面直接草图成型",
+            "detail": "在前视基准面画出斜边闭合截面，两侧对称拉伸成型。",
+        })
+        live_builder = {"kind": "trapezoid", "bottom_w": w_bot, "top_w": w_top, "height": h_trap, "depth": extr_d}
+
+    elif is_semi_cyl:
+        is_arch = "拱门" in clean_main or ("拱" in clean_main and has_hollow)
+        r_sc = max(10.0, radius)
+        d_sc = max(8.0, thickness if re.search(r"厚\s*\d", clean_main) else width)
+        leg_h = _bdim(clean_main, r"直墙高|腿高|高", round(r_sc * 0.8, 1)) if "拱" in clean_main else 0.0
+        steps.append({
+            "step": 2, "phase": "半圆/拱形基体",
+            "title": f"绘制{'拱门' if is_arch else '半圆柱'}截面并对称拉伸（半径 R{r_sc:g} · 厚 {d_sc:g} mm）",
+            "menu": "前视基准面画 180° 半圆弧封底 → 拉伸凸台",
+            "shortcut": "三点圆弧封底",
+            "detail": "画出半圆与直边闭合轮廓，两侧对称拉伸。",
+        })
+        live_builder = {"kind": "semi_cyl", "radius": r_sc, "leg_h": leg_h, "depth": d_sc, "arch_hollow": is_arch}
+
+    elif is_cylinder:
+        d_out = max(6.0, outer_d)
+        if ("圆盘" in clean_main or "圆饼" in clean_main or "底盘" in clean_main or "轮坯" in clean_main or "皮带轮" in clean_main or "工作台" in clean_main or "转台" in clean_main) and _HAS_THICK_RE.search(base_thick_src):
+            h_cyl = thickness
+        elif re.search(r"长\s*\d", clean_main) and not re.search(r"高\s*\d", clean_main):
+            h_cyl = length
+        else:
+            h_cyl = height
+        h_cyl = max(3.0, h_cyl)
+        d_in = inner_d if (0 < inner_d < d_out) else (d_out - 2.0 * wall_t if (0 < wall_t < d_out / 2.0) else (round(d_out * 0.6, 1) if ("圆管" in clean_main or "空心管" in clean_main) else 0.0))
+        steps.append({
+            "step": 2, "phase": "圆柱/圆盘基体",
+            "title": f"以原点拉伸{'空心圆管' if d_in > 0 else '圆柱/圆盘'}（外径 Ø{d_out:g}" + (f" · 内径 Ø{d_in:g}" if d_in > 0 else "") + f" · 厚/高 {h_cyl:g} mm）",
+            "menu": "上视基准面画圆 → 特征 → 拉伸凸台",
+            "shortcut": "原点锁轴心",
+            "detail": f"在上视基准面以原点画 Ø{d_out:g} 圆，拉伸 {h_cyl:g} mm。",
+        })
+        live_builder = {"kind": "cylinder", "outer_d": d_out, "inner_d": d_in, "height": h_cyl}
+        length = width = d_out
+        height = h_cyl
+
+    elif is_cube:
+        a_val = max(5.0, side_len)
+        steps.append({
+            "step": 2, "phase": "正方体基体",
+            "title": f"中心正方形对称拉伸正方体（{a_val:g} × {a_val:g} × {a_val:g} mm）",
+            "menu": "上视基准面 → 中心矩形 → 拉伸凸台",
+            "shortcut": "对称拉伸",
+            "detail": f"以原点画 {a_val:g}×{a_val:g} 正方形，对称拉伸 {a_val:g} mm。",
+        })
+        live_builder = {"kind": "cube", "side": a_val}
+
+    elif is_polygon:
+        sides = 8 if "八" in clean_main else (5 if "五" in clean_main else (3 if "三" in clean_main else 6))
+        across_flats = _bdim(clean_main, r"对边宽|对边距离|对边|六角宽|宽", outer_d if outer_d > 0 else 30.0)
+        h_prism = thickness if re.search(r"厚\s*\d", clean_main) else (height if re.search(r"(?:高|长)\s*\d", clean_main) else round(across_flats * 0.55, 1))
+        bore_p = inner_d if (0 < inner_d < across_flats * 0.85) else (round(across_flats * 0.5, 1) if ("螺母" in clean_main and not has_follow_ups) else 0.0)
+        steps.append({
+            "step": 2, "phase": "正多棱柱基体",
+            "title": f"绘制正 {sides} 棱柱（对边宽 {across_flats:g} · 高 {h_prism:g} mm" + (f" · 内孔 Ø{bore_p:g}）" if bore_p > 0 else "）"),
+            "menu": "上视基准面 → 多边形工具 → 特征 → 拉伸凸台",
+            "shortcut": "内切圆定对边宽",
+            "detail": f"画出对边宽 {across_flats:g} mm 的正 {sides} 边形，拉伸 {h_prism:g} mm。",
+        })
+        live_builder = {"kind": "polygon", "sides": sides, "across_flats": across_flats, "height": h_prism, "bore_d": bore_p}
+
+    elif is_sweep:
+        pipe_od = max(6.0, outer_d if explicit_d > 0 else 24.0)
+        bend_r = max(pipe_od * 1.2, _bdim(desc, r"转弯半径|弯曲半径|弯头半径", 40.0))
+        p_wall = wall_t if wall_t > 0 else 2.0
+        steps.append({
+            "step": 2, "phase": "路径扫描",
+            "title": f"圆形轮廓扫描 90° 弯管（外径 Ø{pipe_od:g} · 壁厚 {p_wall:g} · 弯半径 R{bend_r:g} mm）",
+            "menu": "前视基准面画圆弧路径 → 特征 → 扫描（圆形轮廓+薄壁）",
+            "shortcut": "免画截面圆",
+            "detail": f"画带 R{bend_r:g} 圆弧的 90° 路径，勾选圆形轮廓 Ø{pipe_od:g} 与薄壁 {p_wall:g} mm 扫描成型。",
+        })
+        live_builder = {"kind": "swept_pipe", "pipe_od": pipe_od, "bend_r": bend_r, "wall": p_wall}
+
+    elif is_shaft:
+        total_l = max(40.0, _bdim(desc, r"总长|长", 85.0))
+        d_mid = max(12.0, boss_d if "中段" in desc else _bdim(desc, r"中间直径|粗径|大径", 22.0))
+        d_end = max(6.0, _bdim(desc, r"左段直径|两端直径|轴端直径|小径", round(d_mid * 0.65, 1)))
+        steps.append({
+            "step": 2, "phase": "阶梯回转轴",
+            "title": f"旋转生成阶梯圆轴（总长 {total_l:g} · 中段 Ø{d_mid:g} · 两端 Ø{d_end:g} mm）",
+            "menu": "前视基准面画中心线 + 上半阶梯折线 → 旋转凸台 360°",
+            "shortcut": "一次旋转三段轴",
+            "detail": "只画上半边阶梯轮廓绕中心轴旋转 360° 一次成型。",
+        })
+        live_builder = {"kind": "step_shaft", "total_length": total_l, "end_d": d_end, "mid_d": d_mid}
+
+    elif is_u_channel or is_t_bracket:
+        kind_ut = "u_channel" if is_u_channel else "t_bracket"
+        t_wall = _bdim(clean_main, r"板厚|壁厚|厚度|厚", min(thickness, 12.0))
+        steps.append({
+            "step": 2, "phase": "型材基体",
+            "title": f"绘制 {'U型槽' if is_u_channel else 'T型'} 闭合截面并对称拉伸（{length:g}×{width:g}×高{height:g} mm）",
+            "menu": "右视基准面画闭合轮廓 → 特征 → 拉伸凸台（两侧对称）",
+            "shortcut": "截面一次拉伸",
+            "detail": f"在右视基准面画出壁厚 {t_wall:g} mm 的闭合截面，两侧对称拉伸 {length:g} mm。",
+        })
+        live_builder = {"kind": kind_ut, "length": length, "width": width, "height": max(16.0, height), "thickness": min(t_wall, 18.0)}
+
+    elif is_flange:
+        eff_bore = inner_d if inner_d > 0 else (0.0 if has_follow_ups else 20.0)
+        eff_h_cnt = 0 if has_follow_ups else max(3, min(12, hole_count))
+        steps.append({
+            "step": 2, "phase": "法兰/端盖基体",
+            "title": f"同心拉伸法兰盘 Ø{outer_d:g}×{thickness:g} 与中心凸台 Ø{boss_d:g}（总高 {max(thickness+6, height):g} mm）",
+            "menu": "上视基准面同心分步拉伸",
+            "shortcut": "同心原点定轴",
+            "detail": f"以原点先后拉伸法兰外盘 Ø{outer_d:g} 与凸台 Ø{boss_d:g}。",
+        })
+        live_builder = {
+            "kind": "flange",
+            "flange_od": outer_d,
+            "flange_t": thickness,
+            "boss_od": boss_d,
+            "total_h": max(thickness + 6.0, height),
+            "bore_id": min(eff_bore, boss_d - 4.0) if eff_bore > 0 else 0.0,
+            "hole_d": 0.0 if has_follow_ups else round(screw_m + 0.5, 1),
+            "hole_count": eff_h_cnt,
+        }
+
+    elif is_l_bracket:
+        has_inline_rib = ("加强筋" in clean_main) and not has_follow_ups
+        rear_wall = any(k in desc for k in ("贴着底板最后边", "最后边往上立", "后面那块竖板"))
+        l_len = (ax_dz if ax_dz else length) if rear_wall else length
+        l_wid = (ax_dx if ax_dx else width) if rear_wall else width
+        l_tot_h = _bdim(desc, r"总高", height) if rear_wall else max(25.0, height)
+        steps.append({
+            "step": 2, "phase": "L型支架基体",
+            "title": f"侧面一笔画 L 型直角截面并对称拉伸（底长 {l_len:g}×竖高 {l_tot_h:g}×宽 {l_wid:g} · 板厚 {thickness:g} mm）",
+            "menu": "右视基准面画 L 闭合折线 → 特征 → 拉伸凸台（两侧对称）",
+            "shortcut": "中面对称免建基准面",
+            "detail": f"在右视基准面画厚 {thickness:g} mm 的 L 闭合轮廓，向两侧对称拉伸 {l_wid:g} mm。",
+        })
+        live_builder = {
+            "kind": "l_bracket",
+            "length": l_len,
+            "width": l_wid,
+            "height": max(25.0, l_tot_h),
+            "thickness": min(thickness, 20.0),
+            "rear_vertical_wall": rear_wall,
+            "with_rib": has_inline_rib,
+            "hole_d": round(screw_m + 0.5, 1) if ("孔" in clean_main and not has_follow_ups) else 0.0,
+            "fillet_r": fillet_r if ("圆角" in clean_main and not has_follow_ups) else 0.0,
+        }
+
+    elif is_shell_box:
+        eff_wall_box = wall_t if wall_t > 0 else 2.5
+        steps.append({
+            "step": 2, "phase": "薄壁盒体",
+            "title": f"拉伸 {length:g}×{width:g}×{height:g} 毛坯并抽壳为壁厚 {eff_wall_box:g} mm 外壳盒",
+            "menu": "上视基准面中心矩形拉伸 → 外圆角 → 抽壳",
+            "shortcut": "先外圆角后抽壳",
+            "detail": f"拉伸实心块，倒四角圆角，最后抽壳壁厚 {eff_wall_box:g} mm。",
+        })
+        live_builder = {
+            "kind": "hollow_box",
+            "length": length,
+            "width": width,
+            "height": max(15.0, height),
+            "wall": min(eff_wall_box, min(length, width) * 0.2),
+            "fillet_r": fillet_r if "圆角" in desc else 0.0,
+        }
+
+    elif is_rect_plate:
+        eff_h = height if (re.search(r"高\s*\d", clean_main) and not _HAS_THICK_RE.search(base_thick_src)) else thickness
+        bore = inner_d if (("中间" in clean_main or "中心" in clean_main) and inner_d > 0 and not has_follow_ups) else 0.0
+        has_corner_h = (("四角" in clean_main or "四个角" in clean_main) and any(k in clean_main for k in ("孔", "洞", "眼")) and not has_follow_ups)
+        steps.append({
+            "step": 2, "phase": "矩形块/板基体",
+            "title": f"用中心矩形拉伸主基体（长 {length:g} × 宽 {width:g} × 高/厚 {eff_h:g} mm）",
+            "menu": "上视基准面 → 中心矩形 → 特征 → 拉伸凸台",
+            "shortcut": "原点锁对称中心",
+            "detail": f"在上视基准面以原点画 {length:g}×{width:g} mm 中心矩形，向上拉伸 {eff_h:g} mm。",
+        })
+        live_builder = {
+            "kind": "plate",
+            "length": length,
+            "width": width,
+            "thickness": eff_h,
+            "center_bore": bore,
+            "hole_d": (_bdim(clean_main, r"孔径|直径|孔|眼", round(screw_m + 0.5, 1))) if has_corner_h else 0.0,
+            "chamfer": chamfer_c if ("倒角" in clean_main and not has_follow_ups) else 0.0,
+        }
+
+    params_summary = {
+        "length_mm": round(length, 1),
+        "width_mm": round(width, 1),
+        "height_mm": round(height, 1),
+        "thickness_mm": round(thickness, 1),
+        "outer_d_mm": round(outer_d, 1),
+        "inner_d_mm": round(inner_d, 1),
+        "screw_m": f"M{screw_m:g}",
+        "hole_count": hole_count,
+    }
+    return live_builder, steps, warnings, params_summary
+
+
+def generate_modeling_recipe(description: str) -> Dict[str, Any]:
+    """Decompose ANY single-feature OR multi-clause complex colloquial Chinese description
+    into an ordered tutorial + executable compound 3D build pipeline (base + follow_up_ops).
+    """
+    desc = (description or "").strip()
+    if not desc:
+        desc = RECIPE_TEMPLATES[0]["prompt"]
+
+    clauses = _split_compound_clauses(desc)
+
+    # Case 1: Pure incremental modifier(s) typed into main box (e.g. "四个角磨成R5圆角" or "根部磨R5圆角，内孔口削C2斜角")
+    if clauses and all(_is_pure_incremental_clause(c) for c in clauses):
+        inc = parse_incremental_step(desc)
+        op_cfgs = inc.get("op_cfgs") or ([inc["op_cfg"]] if inc.get("op_cfg") else [])
+        live_b = {"kind": "__append_only__", "op_cfgs": op_cfgs} if op_cfgs else None
+        return {
+            "input_description": desc,
+            "extracted_params": None,
+            "order_tips": ["识别到这是对已有零件的叠加修改特征：点『+ 叠加此步』（或『⚡ 新建画出』）将直接作用在当前打开的零件上！"],
+            "steps": inc["steps"],
+            "live_builder": live_b,
+        }
+
+    # Case 2: Base solid clause + 0..N sequential follow-up incremental clauses
+    has_extra = len(clauses) > 1
+    base_builder, steps, warnings, params_summary = _parse_single_base_clause(clauses[0], has_follow_ups=has_extra)
+    follow_up_ops: List[Dict[str, Any]] = []
+    prev_end = ""
+
+    if base_builder is not None and has_extra:
+        for extra_clause in clauses[1:]:
+            cfg, st_list, used_end = _parse_single_incremental_clause(extra_clause, prev_end_pos=prev_end)
+            if used_end:
+                prev_end = used_end
+            if cfg is not None:
+                follow_up_ops.append(cfg)
+                for st in st_list:
+                    steps.append({
+                        "step": len(steps) + 1,
+                        "phase": st["phase"],
+                        "title": st["title"],
+                        "menu": st["menu"],
+                        "shortcut": st["shortcut"],
+                        "detail": st["detail"],
+                    })
+
+        if follow_up_ops:
+            base_builder = dict(base_builder)
+            base_builder["follow_up_ops"] = follow_up_ops
+            warnings.insert(0, f"多工序口语连招拆解：已将整段描述精准拆解为『1 步主基体 + {len(follow_up_ops)} 步连续特征叠加』，点击一键即可全自动依序建完！")
+
+    if base_builder is None:
+        warnings.append("暂未识别出支持自动生成的三维基体关键词（支持圆球/圆锥/漏斗/圆环/圆柱/圆盘/圆管/方体/棱柱/螺母/直齿轮/哑铃/阶梯轴/摇臂连杆/弯管/十字/工字梁/梯形/楔块/半圆拱/U槽/T件/L架/法兰端盖/外壳盒/板件等），请补充形状与尺寸。")
+
+    steps.append({
+        "step": len(steps) + 1,
+        "phase": "完工核验",
+        "title": "按 Ctrl+Q 强制完整重建并核验单实体、草图全黑与质量属性",
+        "menu": "Ctrl + Q → Rockbell 扫描模型",
+        "shortcut": "Ctrl + Q",
+        "detail": "确认特征树所有草图完全定义无 (-) 号、零报错且合并为单一实体，即可导出 STEP/STL、四视图或 1920×1200 规格海报。",
+    })
+
+    return {
+        "input_description": desc,
+        "extracted_params": params_summary,
+        "order_tips": warnings,
+        "steps": steps,
+        "live_builder": base_builder,
+    }
+
+
+# ============================================================================
+# 4. Colloquial SolidWorks Feature & Menu Finder ("那个功能在哪？")
 # ============================================================================
 SW_FEATURE_CATALOG: List[Dict[str, Any]] = [
     {
@@ -1074,7 +2100,7 @@ SW_FEATURE_CATALOG: List[Dict[str, Any]] = [
         "name": "干涉检查（排查装配体里有没有两个零件互相穿模重叠）",
         "category": "测量与检查",
         "menu_path": "装配体下 → 顶部『评估』选项卡 → 干涉检查 (Interference Detection)",
-        "shortcut": "或用 Rockbell『穿模雷达』一键扫",
+        "shortcut": "3D打印与发厂前必跑",
         "aliases": "穿模 碰撞 重叠 装不进去 打架 卡住",
         "summary": "一键算出装配体中所有互相吃进对方肉里的零件重叠体积并以鲜红色高亮显示，3D 打印与发厂前必跑！",
         "tip": "标准紧固件螺纹啮合本来就有牙型重叠，可在选项中勾选『忽略螺纹干涉』或排查大体积真碰撞。",
@@ -1134,7 +2160,6 @@ def search_sw_features(query: str = "", category: str = "") -> List[Dict[str, An
             elif tok in hay_full:
                 score += 6
             else:
-                # Character-level overlap for colloquial Chinese phrases like "怎么把零件掏空"
                 ch_hits = sum(1 for ch in set(tok) if "\u4e00" <= ch <= "\u9fff" and ch in hay_primary)
                 if ch_hits >= 2:
                     score += ch_hits * 3
@@ -1146,134 +2171,23 @@ def search_sw_features(query: str = "", category: str = "") -> List[Dict[str, An
 
 
 # ============================================================================
-# 3. Fastener Hole & 3D-Printing Clearance Reference Data
+# 5. Fastener Hole & 3D-Printing Clearance Reference Data
 # ============================================================================
 FASTENER_CLEARANCE_TABLE: List[Dict[str, Any]] = [
-    {
-        "size": "M2",
-        "pitch": 0.4,
-        "cnc_through": 2.2,
-        "fdm_through": 2.35,
-        "sla_through": 2.25,
-        "cbore_d": 4.3,
-        "cbore_h": 2.2,
-        "self_tap_fdm": 1.75,
-        "heat_insert_d": 3.2,
-        "heat_insert_depth": 4.0,
-        "nut_across_flats": 4.0,
-        "nut_trap_fdm": 4.2,
-    },
-    {
-        "size": "M2.5",
-        "pitch": 0.45,
-        "cnc_through": 2.7,
-        "fdm_through": 2.85,
-        "sla_through": 2.75,
-        "cbore_d": 5.0,
-        "cbore_h": 2.7,
-        "self_tap_fdm": 2.2,
-        "heat_insert_d": 3.5,
-        "heat_insert_depth": 4.5,
-        "nut_across_flats": 5.0,
-        "nut_trap_fdm": 5.2,
-    },
-    {
-        "size": "M3",
-        "pitch": 0.5,
-        "cnc_through": 3.2,
-        "fdm_through": 3.4,
-        "sla_through": 3.3,
-        "cbore_d": 6.0,
-        "cbore_h": 3.2,
-        "self_tap_fdm": 2.7,
-        "heat_insert_d": 4.2,
-        "heat_insert_depth": 5.0,
-        "nut_across_flats": 5.5,
-        "nut_trap_fdm": 5.7,
-    },
-    {
-        "size": "M4",
-        "pitch": 0.7,
-        "cnc_through": 4.3,
-        "fdm_through": 4.5,
-        "sla_through": 4.35,
-        "cbore_d": 7.8,
-        "cbore_h": 4.2,
-        "self_tap_fdm": 3.5,
-        "heat_insert_d": 5.6,
-        "heat_insert_depth": 6.5,
-        "nut_across_flats": 7.0,
-        "nut_trap_fdm": 7.25,
-    },
-    {
-        "size": "M5",
-        "pitch": 0.8,
-        "cnc_through": 5.3,
-        "fdm_through": 5.5,
-        "sla_through": 5.4,
-        "cbore_d": 9.2,
-        "cbore_h": 5.2,
-        "self_tap_fdm": 4.4,
-        "heat_insert_d": 6.4,
-        "heat_insert_depth": 8.0,
-        "nut_across_flats": 8.0,
-        "nut_trap_fdm": 8.25,
-    },
-    {
-        "size": "M6",
-        "pitch": 1.0,
-        "cnc_through": 6.4,
-        "fdm_through": 6.6,
-        "sla_through": 6.5,
-        "cbore_d": 11.0,
-        "cbore_h": 6.3,
-        "self_tap_fdm": 5.3,
-        "heat_insert_d": 8.0,
-        "heat_insert_depth": 9.0,
-        "nut_across_flats": 10.0,
-        "nut_trap_fdm": 10.3,
-    },
-    {
-        "size": "M8",
-        "pitch": 1.25,
-        "cnc_through": 8.4,
-        "fdm_through": 8.7,
-        "sla_through": 8.55,
-        "cbore_d": 14.0,
-        "cbore_h": 8.3,
-        "self_tap_fdm": 7.1,
-        "heat_insert_d": 10.0,
-        "heat_insert_depth": 11.0,
-        "nut_across_flats": 13.0,
-        "nut_trap_fdm": 13.35,
-    },
+    {"size": "M2", "pitch": 0.4, "cnc_through": 2.2, "fdm_through": 2.35, "sla_through": 2.25, "cbore_d": 4.3, "cbore_h": 2.2, "self_tap_fdm": 1.75, "heat_insert_d": 3.2, "heat_insert_depth": 4.0, "nut_across_flats": 4.0, "nut_trap_fdm": 4.2},
+    {"size": "M2.5", "pitch": 0.45, "cnc_through": 2.7, "fdm_through": 2.85, "sla_through": 2.75, "cbore_d": 5.0, "cbore_h": 2.7, "self_tap_fdm": 2.2, "heat_insert_d": 3.5, "heat_insert_depth": 4.5, "nut_across_flats": 5.0, "nut_trap_fdm": 5.2},
+    {"size": "M3", "pitch": 0.5, "cnc_through": 3.2, "fdm_through": 3.4, "sla_through": 3.3, "cbore_d": 6.0, "cbore_h": 3.2, "self_tap_fdm": 2.7, "heat_insert_d": 4.2, "heat_insert_depth": 5.0, "nut_across_flats": 5.5, "nut_trap_fdm": 5.7},
+    {"size": "M4", "pitch": 0.7, "cnc_through": 4.3, "fdm_through": 4.5, "sla_through": 4.35, "cbore_d": 7.8, "cbore_h": 4.2, "self_tap_fdm": 3.5, "heat_insert_d": 5.6, "heat_insert_depth": 6.5, "nut_across_flats": 7.0, "nut_trap_fdm": 7.25},
+    {"size": "M5", "pitch": 0.8, "cnc_through": 5.3, "fdm_through": 5.5, "sla_through": 5.4, "cbore_d": 9.2, "cbore_h": 5.2, "self_tap_fdm": 4.4, "heat_insert_d": 6.4, "heat_insert_depth": 8.0, "nut_across_flats": 8.0, "nut_trap_fdm": 8.25},
+    {"size": "M6", "pitch": 1.0, "cnc_through": 6.4, "fdm_through": 6.6, "sla_through": 6.5, "cbore_d": 11.0, "cbore_h": 6.3, "self_tap_fdm": 5.3, "heat_insert_d": 8.0, "heat_insert_depth": 9.0, "nut_across_flats": 10.0, "nut_trap_fdm": 10.3},
+    {"size": "M8", "pitch": 1.25, "cnc_through": 8.4, "fdm_through": 8.7, "sla_through": 8.55, "cbore_d": 14.0, "cbore_h": 8.3, "self_tap_fdm": 7.1, "heat_insert_d": 10.0, "heat_insert_depth": 11.0, "nut_across_flats": 13.0, "nut_trap_fdm": 13.35},
 ]
 
 PRINT_FIT_GRADES: List[Dict[str, Any]] = [
-    {
-        "grade": "过盈压入（紧配敲进去不掉）",
-        "single_side_mm": 0.05,
-        "diam_delta_mm": "+0.10 mm",
-        "example": "Ø8mm 光轴死死卡在打印件孔里：孔画 Ø8.10 mm（竖孔）/ Ø8.15 mm（横孔）",
-    },
-    {
-        "grade": "过渡定位（手用力按能装上、不晃）",
-        "single_side_mm": 0.10,
-        "diam_delta_mm": "+0.20 mm",
-        "example": "盒盖止口插接、轴承外圈压入 3D 打印座（如 608 外径 22mm → 孔画 Ø22.15~22.20 mm）",
-    },
-    {
-        "grade": "顺滑插拔 / 滑动抽屉",
-        "single_side_mm": 0.20,
-        "diam_delta_mm": "+0.40 mm",
-        "example": "滑块导轨、电池仓推拉盖、螺丝顺畅穿过通孔",
-    },
-    {
-        "grade": "自由旋转铰链 / 一体打印活动件",
-        "single_side_mm": 0.30,
-        "diam_delta_mm": "+0.60 mm",
-        "example": "转轴与轴套自由转动不卡死、一体打印活页铰链",
-    },
+    {"grade": "过盈压入（紧配敲进去不掉）", "single_side_mm": 0.05, "diam_delta_mm": "+0.10 mm", "example": "Ø8mm 光轴死死卡在打印件孔里：孔画 Ø8.10 mm（竖孔）/ Ø8.15 mm（横孔）"},
+    {"grade": "过渡定位（手用力按能装上、不晃）", "single_side_mm": 0.10, "diam_delta_mm": "+0.20 mm", "example": "盒盖止口插接、轴承外圈压入 3D 打印座（如 608 外径 22mm → 孔画 Ø22.15~22.20 mm）"},
+    {"grade": "顺滑插拔 / 滑动抽屉", "single_side_mm": 0.20, "diam_delta_mm": "+0.40 mm", "example": "滑块导轨、电池仓推拉盖、螺丝顺畅穿过通孔"},
+    {"grade": "自由旋转铰链 / 一体打印活动件", "single_side_mm": 0.30, "diam_delta_mm": "+0.60 mm", "example": "转轴与轴套自由转动不卡死、一体打印活页铰链"},
 ]
 
 COMMON_BEARINGS: List[Dict[str, Any]] = [

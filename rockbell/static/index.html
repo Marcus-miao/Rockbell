@@ -1420,7 +1420,7 @@ function selectRecipeTemplate(idx, chipEl, isInc=false) {
 async function generateRecipe(forceInc=null) {
   const description = document.getElementById('recipeInput').value.trim();
   if (!description) return toast('请先输入零件特征描述', true);
-  const incremental = forceInc !== null ? forceInc : (description.includes('当前模型') || description.includes('切掉') || ((description.includes('圆角') || description.includes('倒角') || description.includes('抽壳')) && !description.includes('长')));
+  const incremental = Boolean(forceInc);
   const r = await fetch('/api/recipe', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
@@ -2092,7 +2092,7 @@ function renderExcelDiff(diffRes) {
           <tbody>
             ${diffs.map(d => `<tr>
               <td><strong>${esc(d.file_name)}</strong></td>
-              <td><span class="badge slate">${esc(d.field)}</span></td>
+              <td><span class="badge slate">${esc(d.field_label || d.field)}</span></td>
               <td style="color:var(--ink-muted);text-decoration:line-through;">${esc(d.old_value || '(空)')}</td>
               <td>→</td>
               <td style="color:var(--emerald);font-weight:800;">${esc(d.new_value)}</td>
@@ -2153,11 +2153,11 @@ async function refreshExportPreview() {
     return;
   }
   tbody.innerHTML = plan.map(p => `<tr>
-    <td><strong>${esc(p.source_file)}</strong></td>
+    <td><strong>${esc(p.file_name || p.source_file)}</strong></td>
     <td><span class="badge slate">${esc(p.process)}</span></td>
     <td style="font-family:var(--mono);font-weight:700;">x${p.qty}</td>
-    <td style="font-family:var(--mono);color:var(--orange);font-weight:700;">${esc(p.stem)}</td>
-    <td style="font-family:var(--mono);font-size:12px;color:var(--ink-secondary);">${(p.outputs || []).map(o => esc(o.rel_path)).join('<br>')}</td>
+    <td style="font-family:var(--mono);color:var(--orange);font-weight:700;">${esc(p.rendered_stem || p.stem)}</td>
+    <td style="font-family:var(--mono);font-size:12px;color:var(--ink-secondary);">${(p.outputs || []).map(o => esc(typeof o === 'string' ? o : o.rel_path)).join('<br>')}</td>
   </tr>`).join('');
 }
 
@@ -2177,7 +2177,7 @@ async function runReleaseZip() {
     })
   }).then(x => x.json());
   if (!r.ok) { box.textContent = ''; return toast(r.error || '导出失败', true); }
-  box.innerHTML = `<span style="color:var(--emerald);font-weight:700;">✅ 已生成（含 ${r.exported_count} 份加工文件 + BOM总表 · ${r.size_kb} KB）：</span> <a href="${r.download_url}" style="color:var(--orange);font-weight:800;">⬇ 点击下载 ${esc(r.zip_name)}</a>`;
+  box.innerHTML = `<span style="color:var(--emerald);font-weight:700;">✅ 已生成（含 ${r.exported_files ?? r.exported_count} 份加工文件 + BOM总表 · ${r.size_kb} KB）：</span> <a href="${r.download_url}" style="color:var(--orange);font-weight:800;">⬇ 点击下载 ${esc(r.zip_name)}</a>`;
   toast('发厂加工包已封装完成！');
 }
 

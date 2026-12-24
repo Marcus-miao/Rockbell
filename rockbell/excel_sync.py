@@ -216,6 +216,7 @@ def parse_and_diff_bom_xlsx(snapshot: Dict[str, Any], xlsx_bytes: bytes) -> Dict
                 diffs.append({
                     "file_name": comp["file_name"],
                     "file_path": comp["file_path"],
+                    "field": label,
                     "field_label": label,
                     "prop_key": write_prop_key,
                     "old_value": old_val,

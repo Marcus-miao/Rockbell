@@ -118,6 +118,13 @@ def _draw_demo_technical_view(draw: ImageDraw.ImageDraw, box: tuple, view_idx: i
         draw.text((cx - 24, dy - 16), f"{dim_a:.1f} mm", fill=accent, font=f_sm)
 
 
+def _normalize_cad_viewport_image(im: Image.Image, avail_w: int, avail_h: int) -> Image.Image:
+    """Scale authentic SolidWorks viewport render cleanly without erasing light-shaded faces."""
+    rgb = im.convert("RGB")
+    rgb.thumbnail((max(40, avail_w), max(40, avail_h)), Image.Resampling.LANCZOS)
+    return rgb
+
+
 def render_tech_spec_poster(
     comp: Dict[str, Any],
     doc_title: str,
@@ -136,6 +143,7 @@ def render_tech_spec_poster(
     f_sec = _load_cjk_font(18, bold=True)
     f_lbl = _load_cjk_font(15, bold=False)
     f_val = _load_cjk_font(20, bold=True)
+    f_cjk_sm = _load_cjk_font(14, bold=True)
     f_mono_lg = _load_mono_font(26)
     f_mono_sm = _load_mono_font(15)
 
@@ -159,7 +167,7 @@ def render_tech_spec_poster(
 
     # Top-right Drawing Number badge
     draw.rounded_rectangle([W - 420, 48, W - 56, 118], radius=8, fill=(31, 41, 55), outline=(249, 115, 22), width=2)
-    draw.text((W - 400, 56), "PART NO. / 图样代号", fill=(156, 163, 175), font=f_mono_sm)
+    draw.text((W - 400, 56), "PART NO. / 图样代号", fill=(156, 163, 175), font=f_cjk_sm)
     draw.text((W - 400, 78), part_no, fill=(255, 255, 255), font=f_mono_lg)
 
     # Left 2x2 Orthographic + Isometric Viewport Grid
@@ -179,14 +187,14 @@ def render_tech_spec_poster(
         draw.rounded_rectangle(qbox, radius=10, fill=(255, 255, 255), outline=(203, 213, 225), width=2)
         draw.rectangle([qx1 + 2, qy1 + 2, qx2 - 2, qy1 + 34], fill=(248, 250, 252))
         draw.line([(qx1 + 2, qy1 + 34), (qx2 - 2, qy1 + 34)], fill=(226, 232, 240), width=1)
-        draw.text((qx1 + 14, qy1 + 9), v_title, fill=(51, 65, 85), font=f_mono_sm)
+        draw.text((qx1 + 14, qy1 + 8), v_title, fill=(51, 65, 85), font=f_cjk_sm)
 
         if view_png_paths and idx < len(view_png_paths) and os.path.exists(view_png_paths[idx]):
             try:
-                im = Image.open(view_png_paths[idx]).convert("RGB")
                 avail_w = (qx2 - qx1) - 24
                 avail_h = (qy2 - qy1) - 52
-                im.thumbnail((avail_w, avail_h), Image.Resampling.LANCZOS)
+                with Image.open(view_png_paths[idx]) as raw_im:
+                    im = _normalize_cad_viewport_image(raw_im, avail_w, avail_h)
                 px = qx1 + ((qx2 - qx1) - im.width) // 2
                 py = qy1 + 38 + (avail_h - im.height) // 2
                 canvas.paste(im, (px, py))
@@ -244,7 +252,7 @@ def render_tech_spec_poster(
     # Card 3: Standard Engineering Title Block Stamp & Health Score
     ry3 = ry2 + 278
     draw.rounded_rectangle([rx1, ry3, rx2, grid_y2], radius=10, fill=(17, 24, 39), outline=(17, 24, 39), width=2)
-    draw.text((rx1 + 24, ry3 + 18), "PRE-FLIGHT QUALITY STAMP / 建模规范评级", fill=(249, 115, 22), font=f_mono_sm)
+    draw.text((rx1 + 24, ry3 + 18), "PRE-FLIGHT QUALITY STAMP / 建模规范评级", fill=(249, 115, 22), font=f_cjk_sm)
     score_color = (52, 211, 153) if score >= 85 else ((251, 191, 36) if score >= 65 else (248, 113, 113))
     draw.text((rx1 + 24, ry3 + 48), f"SCORE  {score} / 100", fill=score_color, font=_load_mono_font(36))
 

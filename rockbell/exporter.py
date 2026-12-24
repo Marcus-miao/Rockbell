@@ -80,9 +80,11 @@ def preview_export_plan(
 
         plan.append({
             "file_name": comp["file_name"],
+            "source_file": comp["file_name"],
             "process": proc,
             "qty": comp["qty"],
             "rendered_stem": stem,
+            "stem": stem,
             "outputs": part_outputs,
         })
     return plan
@@ -193,6 +195,7 @@ def build_release_zip(
         "zip_path": out_zip_path,
         "zip_name": os.path.basename(out_zip_path),
         "exported_files": exported_files,
+        "exported_count": exported_files,
         "size_kb": round(os.path.getsize(out_zip_path) / 1024.0, 1),
         "errors": errors,
     }

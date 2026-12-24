@@ -73,18 +73,18 @@ class RockbellHandler(BaseHTTPRequestHandler):
         pass
 
     def _send_bytes(self, data: bytes, content_type: str, code: int = 200, extra_headers: Dict[str, str] = None):
-        self.send_response(code)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Connection", "close")
-        if extra_headers:
-            for k, v in extra_headers.items():
-                self.send_header(k, v)
-        self.end_headers()
         try:
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
             self.wfile.write(data)
-        except OSError:
+        except (OSError, BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
 
     def send_json(self, obj: Any, code: int = 200):
@@ -278,16 +278,27 @@ class RockbellHandler(BaseHTTPRequestHandler):
             if path == "/api/append_feature":
                 desc = payload.get("description", "")
                 parsed = parse_incremental_step(desc)
-                op_cfg = payload.get("op_cfg") or parsed["op_cfg"]
+                op_cfgs = payload.get("op_cfgs") or parsed.get("op_cfgs") or (
+                    [payload["op_cfg"]] if payload.get("op_cfg") else ([parsed["op_cfg"]] if parsed.get("op_cfg") else [])
+                )
+                if not op_cfgs:
+                    self.send_json({"ok": False, "error": "未能从该句提取出明确的几何特征与尺寸，请补充动作与毫米数值"}, 400)
+                    return
                 target = payload.get("target") or ("live" if _STATE.mode == "live" else "demo")
+                added_names = []
+                res = {"doc_title": "", "feature_name": "", "total_features": 0}
                 if target == "live":
-                    res = _STATE.bridge.append_feature_to_active_part(op_cfg)
+                    for one_op in op_cfgs:
+                        res = _STATE.bridge.append_feature_to_active_part(one_op)
+                        added_names.append(res["feature_name"])
                     _STATE.mode = "live"
-                    msg = f"已在「{res['doc_title']}」基础上叠加第 {res['total_features']} 步特征：{res['feature_name']}！"
+                    msg = f"已在「{res['doc_title']}」上连续叠加 {len(added_names)} 项特征：{'、'.join(added_names)}！"
                 else:
-                    res = _STATE.demo_ws.append_demo_feature(op_cfg)
-                    msg = f"已在离线零件「{res['doc_title']}」上叠加第 {res['total_features']} 步特征：{res['feature_name']}！"
-                self.send_json({"ok": True, "mode": _STATE.mode, "recipe": parsed, "result": res, "message": msg})
+                    for one_op in op_cfgs:
+                        res = _STATE.demo_ws.append_demo_feature(one_op)
+                        added_names.append(res["feature_name"])
+                    msg = f"已在离线零件「{res['doc_title']}」上叠加：{'、'.join(added_names)}！"
+                self.send_json({"ok": True, "mode": _STATE.mode, "recipe": parsed, "result": res, "added_features": added_names, "message": msg})
                 return
 
             if path == "/api/undo_last_feature":
@@ -301,6 +312,17 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "result": res, "message": msg})
                 return
 
+            if path == "/api/close_docs":
+                if _STATE.mode == "live" and is_sw_process_running():
+                    res = _STATE.bridge.close_documents_low_mem(
+                        close_all=bool(payload.get("close_all", True)),
+                        title=str(payload.get("title") or ""),
+                    )
+                    self.send_json({"ok": True, "result": res})
+                else:
+                    self.send_json({"ok": True, "result": {"before_count": 0, "after_count": 0}})
+                return
+
             if path == "/api/build_recipe_part":
                 builder_cfg = payload.get("builder") or {}
                 if not builder_cfg:
@@ -308,7 +330,7 @@ class RockbellHandler(BaseHTTPRequestHandler):
                     return
                 target = payload.get("target") or ("live" if _STATE.mode == "live" else "demo")
                 if target == "live":
-                    recipe_dir = str(EXPORTS_DIR / "recipe_parts")
+                    recipe_dir = None if payload.get("skip_save") else str(EXPORTS_DIR / "recipe_parts")
                     res = _STATE.bridge.build_parametric_recipe_part(builder_cfg, save_dir=recipe_dir)
                     _STATE.mode = "live"
                     self.send_json({
@@ -378,6 +400,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                     out_png_path=out_png,
                     view_png_paths=view_pngs,
                 )
+                if view_pngs:
+                    import shutil
+                    shutil.rmtree(EXPORTS_DIR / f"poster_views_{ts}", ignore_errors=True)
                 rel_q = urllib.parse.quote(f"posters/{poster_fn}")
                 self.send_json({
                     "ok": True,

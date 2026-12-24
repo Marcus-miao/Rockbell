@@ -1083,8 +1083,8 @@ namespace Rockbell.SwAddin
             {
                 return;
             }
-            bool isInc = forceIncremental || desc.Contains("当前模型") || desc.Contains("在上面") || desc.Contains("在中间") || desc.Contains("切掉") || desc.Contains("圆角") || desc.Contains("倒角") || desc.Contains("抽壳") || desc.Contains("掏空");
-            SetStatus(isInc ? "正在生成在当前模型上继续叠加的分步教程..." : "正在按机械制图黄金顺序生成建模步骤...", false);
+            bool isInc = forceIncremental;
+            SetStatus(isInc ? "正在生成在当前模型上继续叠加的分步教程..." : "正在按机械制图黄金顺序拆解建模步骤...", false);
             Task.Run(delegate
             {
                 Dictionary<string, object> body = new Dictionary<string, object>();
