@@ -1,0 +1,2187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rockbell Studio — SolidWorks 多版本建模向导 · 体检急救 · 发厂工作台</title>
+<style>
+:root {
+  --bg-canvas: #F3F4F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F8FAFC;
+  --bg-muted: #F1F5F9;
+  --ink-primary: #0F172A;
+  --ink-secondary: #334155;
+  --ink-muted: #64748B;
+  --border-light: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --orange: #EA580C;
+  --orange-bright: #F97316;
+  --orange-hover: #C2410C;
+  --orange-soft: #FFF7ED;
+  --orange-border: #FDBA74;
+  --graphite: #111827;
+  --graphite-hover: #1F2937;
+  --emerald: #059669;
+  --emerald-soft: #ECFDF5;
+  --emerald-border: #A7F3D0;
+  --amber: #D97706;
+  --amber-soft: #FFFBEB;
+  --amber-border: #FDE68A;
+  --crimson: #DC2626;
+  --crimson-soft: #FEF2F2;
+  --crimson-border: #FECACA;
+  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, "Courier New", monospace;
+  --sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.035);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  font-family: var(--sans);
+  color: var(--ink-primary);
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(#CBD5E1 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Studio Two-Column Shell */
+.app-shell {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  min-height: 100vh;
+}
+@media (max-width: 980px) {
+  .app-shell { grid-template-columns: 1fr; }
+}
+
+/* Left Precision Sidebar */
+.sidebar {
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-light);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+@media (max-width: 980px) {
+  .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border-light); }
+}
+
+.brand-box {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 4px 6px 14px;
+  border-bottom: 1px solid var(--border-light);
+}
+.brand-title {
+  font-family: var(--mono);
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.8px;
+  color: var(--graphite);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.brand-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--orange-soft);
+  color: var(--orange);
+  border: 1px solid var(--orange-border);
+  font-weight: 700;
+}
+.brand-sub {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.conn-panel {
+  margin: 14px 0;
+  padding: 11px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+}
+.conn-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.conn-panel select {
+  width: 100%;
+  font-size: 12px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+}
+.conn-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.nav-group-lbl {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.9px;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  margin: 12px 8px 6px;
+}
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.nav-btn:hover {
+  background: var(--bg-muted);
+  color: var(--ink-primary);
+}
+.nav-btn.active {
+  background: var(--orange-soft);
+  color: var(--orange);
+  border-color: var(--orange-border);
+  box-shadow: inset 3px 0 0 var(--orange);
+  font-weight: 700;
+}
+.nav-badge {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--bg-muted);
+  color: var(--ink-secondary);
+  font-weight: 700;
+}
+.nav-btn.active .nav-badge {
+  background: var(--orange);
+  color: #FFFFFF;
+}
+.nav-badge.alert {
+  background: var(--crimson-soft);
+  color: var(--crimson);
+  border: 1px solid var(--crimson-border);
+}
+
+.sidebar-foot {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-light);
+  font-size: 11px;
+  color: var(--ink-muted);
+  line-height: 1.5;
+}
+
+/* Main Content Area */
+.main-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border-light);
+  padding: 14px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.doc-meta .eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--orange);
+  letter-spacing: 0.6px;
+}
+.doc-meta .doc-name {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--graphite);
+  margin-top: 2px;
+}
+.doc-meta .doc-path {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Telemetry KPI Strip */
+.telemetry-strip {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1fr 1fr;
+  gap: 14px;
+  padding: 18px 26px 4px;
+  max-width: 1440px;
+  width: 100%;
+}
+@media (max-width: 1120px) {
+  .telemetry-strip { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 640px) {
+  .telemetry-strip { grid-template-columns: 1fr; }
+}
+
+.t-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  padding: 13px 16px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.t-card.clickable { cursor: pointer; transition: transform 0.14s, border-color 0.14s; }
+.t-card.clickable:hover { border-color: var(--orange-border); transform: translateY(-1px); }
+.t-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+.t-val {
+  font-family: var(--mono);
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--graphite);
+  margin-top: 3px;
+}
+.t-sub {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+.ring-wrap {
+  width: 54px;
+  height: 54px;
+  position: relative;
+  flex-shrink: 0;
+}
+.ring-wrap svg { transform: rotate(-90deg); }
+.ring-num {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-weight: 800;
+  font-size: 14px;
+  color: var(--graphite);
+}
+
+/* Workspace Panes */
+.workspace {
+  padding: 16px 26px 40px;
+  max-width: 1440px;
+  width: 100%;
+}
+.pane { display: none; }
+.pane.active { display: block; animation: fadeIn 0.16s ease-out; }
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Instrument Cards */
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-radius: 12px;
+  padding: 20px 22px;
+  margin-bottom: 18px;
+  box-shadow: var(--shadow-card);
+}
+.card.accent-top {
+  border-top: 3px solid var(--orange-bright);
+}
+.card-hdr {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--graphite);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ink-muted);
+  line-height: 1.55;
+}
+
+/* Controls: Buttons & Inputs */
+button, select, input, textarea {
+  font-family: inherit;
+  font-size: 13px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  padding: 7px 13px;
+  outline: none;
+  transition: all 0.14s ease;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.12);
+}
+button {
+  cursor: pointer;
+  font-weight: 600;
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+}
+button:hover:not(:disabled) {
+  background: var(--bg-muted);
+  border-color: #94A3B8;
+  color: var(--graphite);
+}
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+button.btn-orange {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #FFFFFF;
+  font-weight: 700;
+}
+button.btn-orange:hover:not(:disabled) {
+  background: var(--orange-hover);
+  border-color: var(--orange-hover);
+  color: #FFFFFF;
+}
+
+button.btn-dark {
+  background: var(--graphite);
+  border-color: var(--graphite);
+  color: #FFFFFF;
+  font-weight: 700;
+}
+button.btn-dark:hover:not(:disabled) {
+  background: var(--graphite-hover);
+  border-color: var(--graphite-hover);
+  color: #FFFFFF;
+}
+
+button.btn-emerald {
+  background: var(--emerald);
+  border-color: var(--emerald);
+  color: #FFFFFF;
+  font-weight: 700;
+}
+button.btn-emerald:hover:not(:disabled) {
+  background: #047857;
+  border-color: #047857;
+  color: #FFFFFF;
+}
+
+button.btn-soft {
+  background: var(--orange-soft);
+  border-color: var(--orange-border);
+  color: var(--orange);
+  font-weight: 700;
+}
+button.btn-soft:hover:not(:disabled) {
+  background: #FFEDD5;
+}
+
+button.mini { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
+
+/* Status Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.badge.live { background: var(--emerald-soft); color: var(--emerald); border: 1px solid var(--emerald-border); }
+.badge.demo { background: var(--orange-soft); color: var(--orange); border: 1px solid var(--orange-border); }
+.badge.err { background: var(--crimson-soft); color: var(--crimson); border: 1px solid var(--crimson-border); }
+.badge.warn { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-border); }
+.badge.ok { background: var(--emerald-soft); color: var(--emerald); border: 1px solid var(--emerald-border); }
+.badge.slate { background: var(--bg-muted); color: var(--ink-secondary); border: 1px solid var(--border-light); }
+.badge.mono { font-family: var(--mono); }
+
+/* Preset Pills */
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.preset-chip {
+  font-size: 12px;
+  padding: 5px 11px;
+  border-radius: 99px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  font-weight: 600;
+  transition: all 0.14s;
+}
+.preset-chip:hover, .preset-chip.active {
+  background: var(--orange-soft);
+  border-color: var(--orange-border);
+  color: var(--orange);
+}
+
+/* Recipe Step Timeline */
+.order-banner {
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  border-left: 4px solid var(--amber);
+  border-radius: 8px;
+  padding: 11px 14px;
+  margin: 14px 0;
+  font-size: 12.5px;
+  color: #92400E;
+  line-height: 1.6;
+}
+.step-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+.step-card {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 14px;
+  padding: 15px 16px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+}
+.step-num {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--graphite);
+  color: #FFFFFF;
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 0 var(--orange-bright);
+}
+.step-hdr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.step-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--graphite);
+}
+.menu-crumb {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--orange-soft);
+  border: 1px solid var(--orange-border);
+  color: var(--orange);
+  font-size: 12px;
+  font-weight: 700;
+}
+.step-detail {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.68;
+  color: var(--ink-secondary);
+  white-space: pre-line;
+}
+
+.builder-box {
+  margin-top: 16px;
+  padding: 15px 18px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%);
+  border: 1px solid var(--orange-border);
+}
+.param-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+.param-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.param-field label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+.param-field input {
+  width: 110px;
+  font-family: var(--mono);
+  font-weight: 700;
+  padding: 5px 8px;
+}
+
+/* Feature Finder Grid */
+.feat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  gap: 13px;
+  margin-top: 14px;
+}
+.feat-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.feat-card:hover {
+  border-color: var(--orange-border);
+  background: #FFFFFF;
+}
+.feat-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--graphite);
+}
+.kbd {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--graphite);
+  color: #FFFFFF;
+  font-weight: 700;
+}
+.feat-tip {
+  margin-top: auto;
+  padding: 7px 10px;
+  border-radius: 7px;
+  background: #FFFFFF;
+  border: 1px dashed var(--border-strong);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+/* Tables */
+.table-wrap { overflow-x: auto; border: 1px solid var(--border-light); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--bg-surface); }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border-light); vertical-align: middle; }
+th {
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  font-weight: 700;
+  font-size: 12px;
+  white-space: nowrap;
+}
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: #FFFBF7; }
+
+/* Audit Issue Cards */
+.issue-list { display: flex; flex-direction: column; gap: 11px; }
+.issue-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+  border-left: 4px solid var(--amber);
+  border-radius: 10px;
+  padding: 13px 16px;
+}
+.issue-card.error { border-left-color: var(--crimson); background: #FFFDFD; }
+.issue-card.warning { border-left-color: var(--amber); }
+.issue-card.info { border-left-color: #0284C7; }
+.issue-hdr { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.issue-guide {
+  margin-top: 9px;
+  padding: 10px 13px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+  white-space: pre-line;
+}
+
+/* Material Cards */
+.mat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.mat-item {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: 9px;
+  padding: 11px 13px;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.mat-item:hover { border-color: var(--orange-border); background: #FFFFFF; }
+.mat-item.selected {
+  background: var(--orange-soft);
+  border: 2px solid var(--orange);
+  padding: 10px 12px;
+}
+
+/* Poster & Views */
+.poster-stage {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  text-align: center;
+}
+.poster-stage img {
+  max-width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+}
+.views-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.vcard {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+}
+.vcard img { max-width: 100%; border-radius: 5px; display: block; margin-bottom: 6px; background: #fff; }
+
+.token-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 14px; }
+.token-chips span {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--graphite);
+  cursor: pointer;
+  font-weight: 600;
+}
+.token-chips span:hover {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #FFFFFF;
+}
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 1040px) { .two-col { grid-template-columns: 1fr; } }
+
+.spacer { flex: 1; }
+code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--bg-muted);
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--orange-hover);
+}
+
+footer.studio-footer {
+  margin-top: auto;
+  padding: 14px 26px;
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+#toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  background: var(--graphite);
+  color: #FFFFFF;
+  border-left: 4px solid var(--orange-bright);
+  padding: 12px 18px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  display: none;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+  z-index: 999;
+  max-width: 440px;
+}
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- LEFT PRECISION STUDIO SIDEBAR -->
+  <aside class="sidebar">
+    <div class="brand-box">
+      <!-- Pure Geometric Caliper & Gear Precision Mark -->
+      <svg width="38" height="38" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <rect x="1" y="1" width="38" height="38" rx="9" fill="#111827"/>
+        <rect x="1" y="1" width="8" height="38" rx="4" fill="#F97316"/>
+        <circle cx="22" cy="20" r="9" stroke="#F97316" stroke-width="2.4" stroke-dasharray="4 2.4"/>
+        <circle cx="22" cy="20" r="3.5" fill="#FFFFFF"/>
+        <path d="M15 27L29 13" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <div>
+        <div class="brand-title">ROCKBELL <span class="brand-tag">STUDIO</span></div>
+        <div class="brand-sub">SolidWorks 多版本向导与发厂台</div>
+      </div>
+    </div>
+
+    <div class="conn-panel">
+      <div class="conn-top">
+        <span style="font-size:11.5px;font-weight:700;color:var(--ink-secondary);">连接通道</span>
+        <span id="modePill" class="badge demo">● 检测中</span>
+      </div>
+      <select id="swVerSelect" title="支持 SolidWorks 2018–2026+ 多版本自动桥接">
+        <option value="SldWorks.Application">自动匹配 SolidWorks (2018–2026+)</option>
+      </select>
+      <div class="conn-btns">
+        <button class="mini btn-orange" onclick="connectLive(false)" title="直连当前已打开的 SolidWorks">直连 SW</button>
+        <button class="mini btn-dark" onclick="connectLive(true)" title="自动启动本机 SolidWorks 并连接">启动 SW</button>
+        <button class="mini btn-soft" style="grid-column:span 2;" onclick="mountSwTaskpane()" title="免管理员权限！一键将 Rockbell 直接嵌入到 SolidWorks 窗口内部右侧任务窗格（100% 离线可用）">📌 嵌入 SW 右侧内部边栏</button>
+        <button class="mini" style="grid-column:span 2;" onclick="switchToDemo(false)">切换内置离线示例模型</button>
+      </div>
+    </div>
+
+    <div class="nav-group-lbl">01 / 新手建模与急救室</div>
+    <nav class="nav-list">
+      <button id="navRecipe" class="nav-btn active" onclick="switchTab('recipe')">
+        <span>🧭 建模步骤向导</span>
+        <span class="nav-badge">AI免算</span>
+      </button>
+      <button id="navFinder" class="nav-btn" onclick="switchTab('finder')">
+        <span>🔎 功能秒找 & 公差表</span>
+        <span id="badgeFeatCnt" class="nav-badge">20</span>
+      </button>
+      <button id="navTree" class="nav-btn" onclick="switchTab('tree')">
+        <span>🌳 特征树大扫除</span>
+        <span id="badgeTreeCnt" class="nav-badge">--</span>
+      </button>
+      <button id="navPoster" class="nav-btn" onclick="switchTab('poster')">
+        <span>🖼️ 规格海报 & 四视图</span>
+        <span class="nav-badge">PPT</span>
+      </button>
+    </nav>
+
+    <div class="nav-group-lbl">02 / 体检、BOM 与发厂交付</div>
+    <nav class="nav-list">
+      <button id="navAudit" class="nav-btn" onclick="switchTab('audit')">
+        <span>🩺 扣分体检 & 作业包</span>
+        <span id="badgeAuditCnt" class="nav-badge alert">0</span>
+      </button>
+      <button id="navBom" class="nav-btn" onclick="switchTab('bom')">
+        <span>📊 BOM 与 Excel 同步</span>
+        <span id="badgeBomCnt" class="nav-badge">0</span>
+      </button>
+      <button id="navExport" class="nav-btn" onclick="switchTab('export')">
+        <span>🚀 模板命名 & 发厂包</span>
+        <span class="nav-badge">ZIP</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div>兼容 <b>SolidWorks 2018 – 2026+</b></div>
+      <div style="margin-top:3px;">零官方 DLL 依赖 · 本地安全运行</div>
+    </div>
+  </aside>
+
+  <!-- RIGHT STUDIO STAGE -->
+  <div class="main-stage">
+    <!-- TOP DOCUMENT TELEMETRY HEADER -->
+    <header class="topbar">
+      <div class="doc-meta">
+        <div class="eyebrow">ACTIVE CAD WORKSPACE // <span id="verLabel">加载中...</span></div>
+        <div id="docTitle" class="doc-name">正在读取工作区...</div>
+        <div id="docPath" class="doc-path"></div>
+      </div>
+      <div class="top-actions">
+        <button id="btnResetDemo" class="mini" style="display:none;" onclick="switchToDemo(true)">↺ 重置离线示例</button>
+        <button id="btnCreatePractice" class="mini btn-soft" style="display:none;" onclick="createSamplePart()">✨ 在 SW 中生成练习零件</button>
+        <button class="mini btn-dark" onclick="refreshAll()">↻ 刷新当前模型</button>
+      </div>
+    </header>
+
+    <!-- 4 INSTRUMENT TELEMETRY CARDS -->
+    <section class="telemetry-strip">
+      <div class="t-card clickable" onclick="switchTab('audit')" title="点击查看详细扣分项与人话修复步骤">
+        <div class="ring-wrap">
+          <svg width="54" height="54" viewBox="0 0 54 54">
+            <circle cx="27" cy="27" r="22" stroke="#E2E8F0" stroke-width="5" fill="none"/>
+            <circle id="scoreArc" cx="27" cy="27" r="22" stroke="#059669" stroke-width="5" fill="none"
+              stroke-linecap="round" stroke-dasharray="138.2" stroke-dashoffset="0"/>
+          </svg>
+          <div id="ringScoreNum" class="ring-num">--</div>
+        </div>
+        <div>
+          <div class="t-lbl">发图 / 交作业健康指数</div>
+          <div id="kpiGrade" class="t-sub" style="font-weight:700;color:var(--ink-primary);margin-top:4px;">评估中...</div>
+        </div>
+      </div>
+
+      <div class="t-card clickable" onclick="switchTab('bom')">
+        <div>
+          <div class="t-lbl">零件种类 / 总装配实例</div>
+          <div id="kpiCount" class="t-val">--</div>
+          <div id="kpiProc" class="t-sub">--</div>
+        </div>
+      </div>
+
+      <div class="t-card clickable" onclick="switchTab('poster')">
+        <div>
+          <div class="t-lbl">整机理论总质量</div>
+          <div id="kpiMass" class="t-val">--</div>
+          <div class="t-sub">体积×材质密度自动积分</div>
+        </div>
+      </div>
+
+      <div class="t-card clickable" onclick="switchTab('audit')">
+        <div>
+          <div class="t-lbl">检出待处理问题</div>
+          <div id="kpiIssues" class="t-val">--</div>
+          <div class="t-sub">点击查看人话修复指南 →</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAIN TAB WORKSPACE -->
+    <main class="workspace">
+
+      <!-- ================================================================ -->
+      <!-- PANE 1: MODELING RECIPE COACH (描述特征 -> 生成基础模型制作步骤) -->
+      <!-- ================================================================ -->
+      <div id="paneRecipe" class="pane active">
+        <div class="card accent-top">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title">🧭 基础模型「描述特征 → 生成 SolidWorks 制作步骤」向导</h2>
+              <p class="card-desc">不知道先拉伸还是先抽壳？圆角什么时候倒才不会丢基准边？用大白话描述你想画的零件尺寸与特征，自动规划符合机械制图黄金顺序的详细菜单步骤，支持一键送入本机 SolidWorks 自动生成参数化 3D 模型！</p>
+            </div>
+          </div>
+
+          <div style="font-size:12px;font-weight:700;color:var(--ink-muted);margin-bottom:6px;">① 第 1 步新建基体模板（创建新零件）：</div>
+          <div id="recipePresets" class="preset-row"></div>
+
+          <div style="font-size:12px;font-weight:700;color:var(--emerald);margin-bottom:6px;">② 在当前已画好的模型上继续叠加第 2 / 3 步特征（点选后点下方绿色按钮直接画在当前零件上）：</div>
+          <div id="incRecipePresets" class="preset-row"></div>
+
+          <textarea id="recipeInput" rows="3" style="width:100%;font-size:13.5px;line-height:1.6;resize:vertical;"
+            placeholder="例如：先输入『画一个半径30的球』新建画出 → 再输入『在当前模型正中间上下打一个直径16的贯穿圆孔』点绿色『在当前模型上继续画这一步』！"></textarea>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:12px;">
+            <div id="extractedParamPills" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-orange" onclick="generateRecipe()">🧭 生成分步制作教程</button>
+              <button class="btn-emerald" onclick="appendIncrementalStep()">➕ 在当前模型上继续画这一步</button>
+              <button onclick="undoLastFeature()">↩ 撤销上一步特征</button>
+            </div>
+          </div>
+
+          <div id="recipeWarningsBox"></div>
+          <div id="recipeStepsBox" class="step-list"></div>
+          <div id="recipeBuilderBox"></div>
+        </div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- PANE 2: FEATURE FINDER & TOLERANCE CHEATSHEET (功能秒找 & 公差表) -->
+      <!-- ================================================================ -->
+      <div id="paneFinder" class="pane">
+        <div class="card accent-top">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title">🔎 SolidWorks「那个功能在哪？」大白话秒找词典</h2>
+              <p class="card-desc">记不住专业术语也没关系！输入大白话（如：<code>掏空</code>、<code>挖洞</code>、<code>草图歪了</code>、<code>两个零件合体</code>、<code>居中对齐</code>、<code>左边特征树不见了</code>、<code>穿模</code>、<code>刻字</code>）立刻定位菜单路径与快捷键。</p>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+            <input id="featSearchInput" type="search" style="flex:1;min-width:260px;font-size:14px;padding:9px 14px;"
+              placeholder="🔍 输入大白话搜索：掏空 / 沉头孔 / 草图歪了 / 布尔合并 / 特征树消失 / 宽度居中 / 弯管..."
+              oninput="runFeatureSearch()">
+            <button onclick="document.getElementById('featSearchInput').value=''; runFeatureSearch();">清空搜索</button>
+          </div>
+          <div id="featCatPills" class="preset-row"></div>
+          <div id="featResultsGrid" class="feat-grid"></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3 class="card-title">🔩 国标螺丝通孔 / 沉头孔 / 热熔螺母 3D 打印孔径速查表</h3>
+                <p class="card-desc">3D 打印（FDM）内孔因热胀冷缩通常会偏小 <code>0.2~0.4mm</code>，直接按公称直径画 M3=3.0mm 螺丝绝对拧不进去！</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>规格</th><th>CNC通孔</th><th>FDM打印通孔</th><th>内六角沉头(Ø×深)</th>
+                    <th>打印自攻底孔</th><th>热熔铜螺母孔</th><th>嵌六角螺母槽(对边)</th>
+                  </tr>
+                </thead>
+                <tbody id="fastenerBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3 class="card-title">⚙️ 3D 打印装配间隙等级 & 常用微型轴承座孔径</h3>
+                <p class="card-desc">设计插接盖子、转轴与轴承孔时，按下方单边间隙预留尺寸可一次装入免锉刀打磨：</p>
+              </div>
+            </div>
+            <div id="fitGradesBox" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;"></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>常用轴承型号</th><th>内径×外径×厚</th><th>3D打印轴承室推荐孔径</th><th>挡肩最大外径</th></tr>
+                </thead>
+                <tbody id="bearingsBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- PANE 3: FEATURE TREE CLEANER (特征树大扫除 & 规范重命名)          -->
+      <!-- ================================================================ -->
+      <div id="paneTree" class="pane">
+        <div class="card accent-top">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title">🌳 特征树「一键大扫除 & 规范中文重命名」</h2>
+              <p class="card-desc">大作业答辩或团队交接前，告别满屏 <code>凸台-拉伸1</code>、<code>切除-拉伸2</code> 和忘记删掉的空白废草图！自动按建模工序生成 <code>01_主基体</code>、<code>02_孔槽切除</code> 规范名称，安全识别无子特征引用的闲置草图并一键写回 SolidWorks。</p>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding:12px 14px;background:var(--bg-subtle);border-radius:10px;border:1px solid var(--border-light);">
+            <label style="font-size:13px;font-weight:700;color:var(--ink-secondary);">选择要整理的零件：</label>
+            <select id="treePartSelect" style="min-width:260px;" onchange="loadFeatureTree()"></select>
+            <span id="treeStatsBadges" style="display:flex;gap:6px;flex-wrap:wrap;"></span>
+            <div class="spacer"></div>
+            <button class="mini btn-soft" onclick="fillSuggestedFeatureNames()">✨ 一键填入全部规范建议名</button>
+            <button class="mini" onclick="loadFeatureTree()">↺ 还原</button>
+            <button class="btn-orange" onclick="applyFeatureTreeChanges()">✅ 写回特征树并清理勾选废草图</button>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:60px;">工序</th>
+                  <th style="width:130px;">特征类型</th>
+                  <th>当前特征树名称</th>
+                  <th style="width:36px;"></th>
+                  <th>重命名目标 / 废草图清理操作</th>
+                  <th style="width:90px;">定位</th>
+                </tr>
+              </thead>
+              <tbody id="treeTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- PANE 4: SPEC POSTER, 4-VIEWS, MATERIALS & 3D PRINT               -->
+      <!-- ================================================================ -->
+      <div id="panePoster" class="pane">
+        <div class="two-col">
+          <div class="card accent-top">
+            <div class="card-hdr">
+              <div>
+                <h2 class="card-title">🖼️ 答辩 PPT / 实验报告「工程规格海报卡」一键合成</h2>
+                <p class="card-desc">一键输出 <b>1920×1200 高清工业铭牌规格图 (.PNG)</b>：自动融合四视角投影图 + 图号/材质/包络尺寸/体积质量 + 3D打印耗材花费 + 建模规范印章，直接拖进 PPT 或课程报告即刻拉满专业感！</p>
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <select id="posterPartSelect" style="flex:1;min-width:220px;"></select>
+              <button class="btn-orange" onclick="generateSpecPoster()">🖼️ 生成 1920×1200 规格海报</button>
+            </div>
+            <div id="posterResultBox"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-hdr">
+              <div>
+                <h3 class="card-title">📸 纯净无杂线四视图单独导出 (.PNG)</h3>
+                <p class="card-desc">直连本机 SolidWorks 时，自动临时关闭基准面、坐标轴与原点杂线，居中渲染导出 <b>等轴测 + 主/俯/左</b> 四张独立高清 PNG 并自动恢复原视图开关。</p>
+              </div>
+            </div>
+            <button class="btn-dark" onclick="exportFourViews()">📸 导出独立高清四视图 (.PNG + .ZIP)</button>
+            <div id="fourViewsBox"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3 class="card-title">🎨 大白话常用材料卡片一键赋予（自动匹配真实密度重算重量）</h3>
+              <p class="card-desc">免翻 SolidWorks 复杂材质树，先选零件再点材料卡片即可一键写入密度、材质与推荐工艺：</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select id="matPartSelect" style="min-width:250px;"></select>
+              <button class="btn-orange" onclick="applySelectedMaterial()">✅ 将选中材料赋予零件</button>
+            </div>
+          </div>
+          <div id="matGrid" class="mat-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3 class="card-title">🖨️ 3D 打印热床适配检测与耗材成本测算</h3>
+              <p class="card-desc">根据三维外包络盒自动判断能否放进主流桌面打印机，并按 <code>3层壁厚 + 20%填充</code> 测算 PLA 克数与参考成本：</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th><th>零件文件</th><th>三维外包络 (mm)</th><th>最小适配机型</th>
+                  <th>预估 PLA 耗材</th><th>自打耗材电费</th><th>服务商代打参考</th>
+                </tr>
+              </thead>
+              <tbody id="printEstBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- PANE 5: PRE-FLIGHT HEALTH AUDIT & HOMEWORK RESCUE ZIP            -->
+      <!-- ================================================================ -->
+      <div id="paneAudit" class="pane">
+        <div class="card accent-top">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title">🩺 发图与交作业扣分体检清单（带人话修复教程）</h2>
+              <p class="card-desc">自动排查欠定义草图 <code>(-)</code>、英制单位误画、特征红叉/黄叹号、漏赋材质与漏填图号。支持一键切回毫米单位制（MMGS）或在 SolidWorks 中高亮问题特征。</p>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="mini" onclick="setIssueFilter('all')">全部 (<span id="cntAll">0</span>)</button>
+              <button class="mini" style="color:var(--crimson);" onclick="setIssueFilter('error')">❌ 必改错误 (<span id="cntErr">0</span>)</button>
+              <button class="mini" style="color:var(--amber);" onclick="setIssueFilter('warning')">⚠️ 规范警告 (<span id="cntWarn">0</span>)</button>
+              <button class="mini" style="color:#0284C7;" onclick="setIssueFilter('info')">ℹ️ 图纸提醒 (<span id="cntInfo">0</span>)</button>
+            </div>
+          </div>
+          <div id="issueList" class="issue-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <div>
+              <h3 class="card-title">🎒 交作业防丢件打包 & 机房低版本 SolidWorks 兼容急救包</h3>
+              <p class="card-desc">一次解决两大痛点：① 自动收齐总装引用的所有 <code>.SLDPRT</code>/<code>.SLDDRW</code> 防止老师打开报丢失参考；② 自动附带无损 Parasolid <code>.x_t</code> 与 <code>.STEP</code>，就算学校机房是低版本 SW 也能直接秒开！</p>
+            </div>
+          </div>
+          <div id="verCompatBox" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:14px;"></div>
+          <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:13px;margin-bottom:14px;color:var(--ink-secondary);">
+            <label><input type="checkbox" checked disabled> 自动收齐总装与全部引用零件/工程图</label>
+            <label><input id="chkHwRescue" type="checkbox" checked> 附带跨低版本无损内核文件（<code>.x_t</code> + <code>.STEP</code>）</label>
+            <label><input id="chkHwViews" type="checkbox" checked> 附带高清四视图插图与体检合格报告</label>
+          </div>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <button class="btn-emerald" onclick="exportHomeworkZip()">📦 一键打包「交作业防丢件 + 低版本急救 ZIP」</button>
+            <span id="hwResult" style="font-size:13px;"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- PANE 6: BOM & EXCEL ROUND-TRIP SYNC                              -->
+      <!-- ================================================================ -->
+      <div id="paneBom" class="pane">
+        <div class="card accent-top">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title">🔄 Excel BOM 属性批量编辑与双向回写</h2>
+              <p class="card-desc">不用挨个打开几十个零件填属性卡！第 1 步导出带工艺下拉菜单的 Excel → 在 Excel 里批量改好「图号 / 名称 / 工艺 / 表面处理 / 备注」→ 第 2 步传回自动对比 Diff 并一键写回全部零件！</p>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <button class="btn-orange" onclick="location.href='/api/bom.xlsx'">⬇ 第 1 步：导出结构化 Excel BOM 表 (.xlsx)</button>
+            <label style="display:inline-flex;align-items:center;gap:8px;background:var(--bg-subtle);border:1px dashed var(--orange);padding:7px 14px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:700;color:var(--orange);">
+              <span>⬆ 第 2 步：上传修改后的 Excel (.xlsx) 预览变更 Diff</span>
+              <input id="excelFileIn" type="file" accept=".xlsx" style="display:none;" onchange="onExcelSelected(this)">
+            </label>
+          </div>
+          <div id="excelDiffBox" style="margin-top:16px;display:none;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <h3 class="card-title">📋 整机 BOM 明细总表</h3>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th><th>零件文件</th><th>图号</th><th>名称</th><th>数量</th>
+                  <th>材料</th><th>工艺</th><th>表面处理</th><th>单重(g)</th><th>小计(g)</th><th>工程图</th><th>状态</th><th>定位</th>
+                </tr>
+              </thead>
+              <tbody id="bomTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- PANE 7: TEMPLATED NAMING & FACTORY RELEASE ZIP                   -->
+      <!-- ================================================================ -->
+      <div id="paneExport" class="pane">
+        <div class="card accent-top">
+          <div class="card-hdr">
+            <div>
+              <h2 class="card-title">🚀 模板化自动命名 + 按加工工艺分包发厂 ZIP</h2>
+              <p class="card-desc">自动提取装配数量与属性生成规范加工文件名，按 <code>01_CNC机加</code>、<code>02_钣金与激光切割</code>、<code>03_3D打印</code> 分目录归档并附带总采购 BOM 表。</p>
+            </div>
+          </div>
+
+          <label style="font-size:12.5px;font-weight:700;color:var(--ink-secondary);display:block;margin-bottom:5px;">导出文件命名模板（点击下方变量块可快速插入）：</label>
+          <input id="tplInput" value="{PartNo}_{Name}_{Material}_{Process}_x{Qty}" oninput="refreshExportPreview()"
+            style="width:100%;max-width:600px;font-family:var(--mono);font-size:13.5px;font-weight:700;">
+          <div class="token-chips">
+            <span onclick="insertToken('{PartNo}')">{PartNo} 图号</span>
+            <span onclick="insertToken('{Name}')">{Name} 名称</span>
+            <span onclick="insertToken('{Material}')">{Material} 材质</span>
+            <span onclick="insertToken('{Process}')">{Process} 工艺</span>
+            <span onclick="insertToken('{Finish}')">{Finish} 表面处理</span>
+            <span onclick="insertToken('{Qty}')">{Qty} 数量</span>
+            <span onclick="insertToken('{Index}')">{Index} 序号</span>
+            <span onclick="insertToken('{OrigName}')">{OrigName} 原文件名</span>
+          </div>
+
+          <div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;font-size:13px;">
+            <label><input type="checkbox" class="fmt-chk" value="step" checked onchange="refreshExportPreview()"> <b>STEP</b> (.step 机加通用)</label>
+            <label><input type="checkbox" class="fmt-chk" value="stl" checked onchange="refreshExportPreview()"> <b>STL</b> (.stl 3D打印切片)</label>
+            <label><input type="checkbox" class="fmt-chk" value="x_t" onchange="refreshExportPreview()"> <b>Parasolid</b> (.x_t 无损内核)</label>
+            <label><input type="checkbox" class="fmt-chk" value="pdf" checked onchange="refreshExportPreview()"> <b>2D工程图 PDF</b></label>
+            <label><input type="checkbox" class="fmt-chk" value="dwg" onchange="refreshExportPreview()"> <b>2D DWG</b></label>
+            <label><input type="checkbox" class="fmt-chk" value="dxf" onchange="refreshExportPreview()"> <b>激光/钣金展开 DXF</b></label>
+            <label><input type="checkbox" class="fmt-chk" value="png" onchange="refreshExportPreview()"> <b>预览图 PNG</b></label>
+          </div>
+
+          <div style="display:flex;gap:18px;flex-wrap:wrap;margin-bottom:16px;font-size:13px;color:var(--ink-secondary);">
+            <label><input id="chkGroupProc" type="checkbox" checked onchange="refreshExportPreview()"> 按加工工艺自动拆分文件夹</label>
+            <label><input id="chkSkipStd" type="checkbox" checked onchange="refreshExportPreview()"> 自动跳过外购标准件三维导出（仅列入采购 BOM）</label>
+          </div>
+
+          <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+            <button class="btn-orange" onclick="runReleaseZip()">🚀 一键批量转格式并打包发厂加工 ZIP</button>
+            <span id="exportResultBox" style="font-size:13px;"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <h3 class="card-title">👁️ 归档目录与重命名实时预览</h3>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>原零件文件名</th><th>归属工艺</th><th>总数量</th><th>重命名后主文件名</th><th>ZIP 内归档路径预览</th></tr>
+              </thead>
+              <tbody id="exportPreviewBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </main>
+
+    <footer class="studio-footer">
+      <b>Rockbell Studio</b> Open-Source CAD Toolkit (MIT License) · SOLIDWORKS® is a registered trademark of Dassault Systèmes SolidWorks Corporation. Rockbell is an independent open-source project and is not affiliated with, sponsored, or endorsed by Dassault Systèmes.
+    </footer>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let curMode = 'demo';
+let curReport = null;
+let allMaterials = [];
+let selectedMatId = '';
+let issueFilter = 'all';
+let pendingUpdatesByPath = null;
+let toastTimer = null;
+
+// Coach & Feature Tree state
+let coachData = null;
+let activeRecipe = null;
+let activeBuilderParams = null;
+let selectedFeatCat = '全部';
+let currentTreeData = null;
+
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+function toast(msg, isErr=false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.borderLeftColor = isErr ? '#EF4444' : '#F97316';
+  el.style.background = isErr ? '#7F1D1D' : '#111827';
+  el.style.display = 'block';
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = 'none'; }, 4400);
+}
+
+const TAB_MAP = {
+  recipe: ['navRecipe', 'paneRecipe'],
+  finder: ['navFinder', 'paneFinder'],
+  tree:   ['navTree',   'paneTree'],
+  poster: ['navPoster', 'panePoster'],
+  audit:  ['navAudit',  'paneAudit'],
+  bom:    ['navBom',    'paneBom'],
+  export: ['navExport', 'paneExport'],
+};
+
+function switchTab(name) {
+  for (const [k, [bId, pId]] of Object.entries(TAB_MAP)) {
+    document.getElementById(bId).classList.toggle('active', k === name);
+    document.getElementById(pId).classList.toggle('active', k === name);
+  }
+  if (name === 'tree') loadFeatureTree();
+  if (name === 'export') refreshExportPreview();
+}
+
+async function initApp() {
+  const [st, coach] = await Promise.all([
+    fetch('/api/status').then(r => r.json()),
+    fetch('/api/coach_init').then(r => r.json()),
+  ]);
+  allMaterials = st.materials || [];
+  if (allMaterials.length) selectedMatId = allMaterials[0].id;
+  populateVersionSelector(st.installed, st.preferred_prog_id);
+  renderMaterialCards();
+
+  if (coach.ok) {
+    coachData = coach;
+    document.getElementById('badgeFeatCnt').textContent = (coach.features || []).length;
+    initCoachPanels(coach);
+  }
+  await refreshAll();
+}
+
+function populateVersionSelector(inst, preferred) {
+  const sel = document.getElementById('swVerSelect');
+  const opts = [['SldWorks.Application', '自动匹配 SolidWorks (2018–2026+)']];
+  for (const v of (inst?.versions || [])) {
+    opts.push([v.prog_id, `${v.label} (${v.prog_id})`]);
+  }
+  sel.innerHTML = opts.map(([val, lbl]) => `<option value="${esc(val)}" ${val===preferred?'selected':''}>${esc(lbl)}</option>`).join('');
+}
+
+/* ==================== BEGINNER COACH & FINDER ==================== */
+function initCoachPanels(coach) {
+  // Recipe templates
+  const pBox = document.getElementById('recipePresets');
+  const tpls = coach.templates || [];
+  pBox.innerHTML = tpls.map((t, idx) =>
+    `<span class="preset-chip ${idx===0?'active':''}" onclick="selectRecipeTemplate(${idx}, this, false)">${esc(t.label)}</span>`
+  ).join('');
+
+  const incBox = document.getElementById('incRecipePresets');
+  const incTpls = coach.incremental_templates || [];
+  if (incBox) {
+    incBox.innerHTML = incTpls.map((t, idx) =>
+      `<span class="preset-chip" style="border-color:var(--emerald-border);color:var(--emerald);background:var(--emerald-soft);" onclick="selectRecipeTemplate(${idx}, this, true)">➕ ${esc(t.label.replace('第2步示例：',''))}</span>`
+    ).join('');
+  }
+  if (tpls.length) {
+    document.getElementById('recipeInput').value = tpls[0].prompt;
+  }
+  if (coach.default_recipe) {
+    renderRecipeResult(coach.default_recipe);
+  }
+
+  // Feature categories & initial catalog
+  renderFeatureCategoryPills(coach.feature_categories || ['全部']);
+  renderFeatureCards(coach.features || []);
+
+  // Fasteners table
+  document.getElementById('fastenerBody').innerHTML = (coach.fasteners || []).map(f => `
+    <tr>
+      <td><b style="font-family:var(--mono);color:var(--orange);">${esc(f.size)}</b></td>
+      <td style="font-family:var(--mono);">Ø${f.cnc_through}</td>
+      <td style="font-family:var(--mono);font-weight:700;color:var(--emerald);">Ø${f.fdm_through}</td>
+      <td style="font-family:var(--mono);">Ø${f.cbore_d} × 深${f.cbore_h}</td>
+      <td style="font-family:var(--mono);">Ø${f.self_tap_fdm}</td>
+      <td style="font-family:var(--mono);">Ø${f.heat_insert_d} × 深${f.heat_insert_depth}</td>
+      <td style="font-family:var(--mono);">${f.nut_trap_fdm} mm <span style="color:var(--ink-muted);">(标称${f.nut_across_flats})</span></td>
+    </tr>
+  `).join('');
+
+  // Print fit grades
+  document.getElementById('fitGradesBox').innerHTML = (coach.fit_grades || []).map(g => `
+    <div style="padding:9px 12px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-light);">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <strong style="font-size:13px;">${esc(g.grade)}</strong>
+        <span class="badge mono demo">单边 ${g.single_side_mm} mm / 直径 ${esc(g.diam_delta_mm)}</span>
+      </div>
+      <div style="font-size:12px;color:var(--ink-muted);margin-top:4px;">${esc(g.example)}</div>
+    </div>
+  `).join('');
+
+  // Bearings
+  document.getElementById('bearingsBody').innerHTML = (coach.bearings || []).map(b => `
+    <tr>
+      <td><strong>${esc(b.model)}</strong></td>
+      <td style="font-family:var(--mono);">${b.id_mm} × ${b.od_mm} × ${b.b_mm}</td>
+      <td style="font-family:var(--mono);font-weight:700;color:var(--orange);">Ø${b.fdm_hole_mm} mm</td>
+      <td style="font-family:var(--mono);">≤ Ø${b.shoulder_od_mm} mm</td>
+    </tr>
+  `).join('');
+}
+
+let currentIsIncremental = false;
+
+function selectRecipeTemplate(idx, chipEl, isInc=false) {
+  document.querySelectorAll('#recipePresets .preset-chip, #incRecipePresets .preset-chip').forEach(el => el.classList.remove('active'));
+  if (chipEl) chipEl.classList.add('active');
+  currentIsIncremental = isInc;
+  const list = isInc ? (coachData?.incremental_templates || []) : (coachData?.templates || []);
+  const tpl = list[idx];
+  if (!tpl) return;
+  document.getElementById('recipeInput').value = tpl.prompt;
+  generateRecipe(isInc);
+}
+
+async function generateRecipe(forceInc=null) {
+  const description = document.getElementById('recipeInput').value.trim();
+  if (!description) return toast('请先输入零件特征描述', true);
+  const incremental = forceInc !== null ? forceInc : (description.includes('当前模型') || description.includes('切掉') || ((description.includes('圆角') || description.includes('倒角') || description.includes('抽壳')) && !description.includes('长')));
+  const r = await fetch('/api/recipe', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ description, incremental })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '生成步骤失败', true);
+  renderRecipeResult(r.recipe);
+}
+
+async function appendIncrementalStep() {
+  const description = document.getElementById('recipeInput').value.trim();
+  if (!description) return toast('请先输入要在当前模型上叠加的下一步描述', true);
+  toast('正在当前模型基础上继续叠加新特征...');
+  const r = await fetch('/api/append_feature', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ description, target: curMode === 'live' ? 'live' : 'demo' })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '叠加特征失败', true);
+  if (r.recipe) renderRecipeResult(r.recipe);
+  toast(r.message);
+  await refreshAll();
+}
+
+async function undoLastFeature() {
+  const r = await fetch('/api/undo_last_feature', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ target: curMode === 'live' ? 'live' : 'demo' })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '撤销失败', true);
+  toast(r.message);
+  await refreshAll();
+}
+
+const BUILDER_PARAM_LABELS = {
+  radius: '球体半径 R (mm)',
+  major_r: '环中心半径 R (mm)',
+  tube_d: '环管截面 Ø (mm)',
+  bottom_r: '下底半径 R1 (mm)',
+  top_r: '上底半径 R2 (mm)',
+  outer_d: '外径 Ø (mm)',
+  inner_d: '内径 Ø (mm)',
+  side: '正方体边长 (mm)',
+  sides: '正多边形边数',
+  across_flats: '对边宽度 (mm)',
+  bore_d: '中心通孔 Ø (mm)',
+  total_length: '轴总长 L (mm)',
+  mid_d: '中段轴径 Ø (mm)',
+  end_d: '两端轴径 Ø (mm)',
+  pipe_od: '管外径 Ø (mm)',
+  bend_r: '转弯半径 R (mm)',
+  length: '总长 L (mm)',
+  width: '总宽 W (mm)',
+  height: '总高 H (mm)',
+  thickness: '板厚 T (mm)',
+  center_bore: '中心大孔 Ø (mm)',
+  hole_d: '安装孔径 Ø (mm)',
+  hole_count: '均布孔数',
+  flange_od: '法兰外径 Ø (mm)',
+  flange_t: '法兰底厚 (mm)',
+  boss_od: '凸台外径 Ø (mm)',
+  total_h: '总高度 (mm)',
+  bore_id: '中心通孔 Ø (mm)',
+  wall: '壳体/管壁厚 (mm)',
+  fillet_r: '圆角 R (mm)',
+  chamfer: '倒角 C (mm)',
+};
+
+function renderRecipeResult(rec) {
+  activeRecipe = rec;
+  const ep = rec.extracted_params || null;
+  document.getElementById('extractedParamPills').innerHTML = ep ? [
+    ['识别包络', `${ep.length_mm} × ${ep.width_mm} × ${ep.height_mm} mm`],
+    ['特征厚度', `${ep.thickness_mm} mm`],
+    ['紧固孔规格', `${ep.screw_m} × ${ep.hole_count}处`],
+  ].map(([k, v]) => `<span class="badge slate mono">${esc(k)}: ${esc(v)}</span>`).join('')
+  : `<span class="badge live">➕ 连续叠加模式：直接在当前激活模型上追加此工序</span>`;
+
+  const warns = rec.order_tips || [];
+  document.getElementById('recipeWarningsBox').innerHTML = warns.length
+    ? `<div class="order-banner"><b>🛡️ 建模防翻车顺序校验已生效：</b><br>${warns.map(w => '• ' + esc(w)).join('<br>')}</div>`
+    : '';
+
+  document.getElementById('recipeStepsBox').innerHTML = (rec.steps || []).map(s => `
+    <div class="step-card">
+      <div class="step-num">${String(s.step).padStart(2, '0')}</div>
+      <div>
+        <div class="step-hdr">
+          <span class="badge slate">${esc(s.phase)}</span>
+          <span class="step-title">${esc(s.title)}</span>
+          <span class="kbd">${esc(s.shortcut)}</span>
+        </div>
+        <div class="menu-crumb">📍 菜单位置：${esc(s.menu)}</div>
+        <div class="step-detail">${esc(s.detail)}</div>
+      </div>
+    </div>
+  `).join('');
+
+  // Render Parametric Live Builder panel if supported
+  const bBox = document.getElementById('recipeBuilderBox');
+  if (rec.live_builder) {
+    activeBuilderParams = { ...rec.live_builder };
+    const fieldsHtml = Object.entries(activeBuilderParams)
+      .filter(([k]) => k !== 'kind' && BUILDER_PARAM_LABELS[k])
+      .map(([k, v]) => `
+        <div class="param-field">
+          <label>${esc(BUILDER_PARAM_LABELS[k])}</label>
+          <input type="number" step="0.5" value="${esc(v)}" oninput="activeBuilderParams['${esc(k)}']=parseFloat(this.value)||0">
+        </div>
+      `).join('');
+
+    bBox.innerHTML = `
+      <div class="builder-box">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong style="font-size:14px;color:var(--graphite);">⚡ 参数化三维自动建模引擎（可微调下方毫米参数后直接生成）</strong>
+            <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">不仅给步骤，还能直接帮你在本机 SolidWorks 中画出带规范中文特征树（01_基体 / 02_特征 / 03_孔系）的真实三维零件！</div>
+          </div>
+        </div>
+        <div class="param-grid">${fieldsHtml}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn-orange" onclick="buildRecipePart('live')">⚡ 在本机 SolidWorks 中自动生成此 3D 零件</button>
+          <button class="btn-dark" onclick="buildRecipePart('demo')">🧪 放入当前离线工作区（体验海报与 BOM）</button>
+        </div>
+      </div>
+    `;
+  } else {
+    activeBuilderParams = null;
+    bBox.innerHTML = '';
+  }
+}
+
+async function buildRecipePart(target) {
+  const curDesc = document.getElementById('recipeInput').value.trim();
+  if (curDesc && (!activeRecipe || curDesc !== activeRecipe.input_description)) {
+    await generateRecipe();
+  }
+  if (!activeBuilderParams) return toast('该描述暂不支持自动生成，请按步骤绘制', true);
+  if (target === 'live') {
+    toast('正在连接 SolidWorks 并按参数自动绘制三维模型，请稍候...');
+  }
+  const r = await fetch('/api/build_recipe_part', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ builder: activeBuilderParams, target })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '自动建模失败', true);
+  toast(r.message);
+  await refreshAll();
+}
+
+function renderFeatureCategoryPills(cats) {
+  document.getElementById('featCatPills').innerHTML = cats.map(c =>
+    `<span class="preset-chip ${c===selectedFeatCat?'active':''}" onclick="selectedFeatCat='${esc(c)}'; renderFeatureCategoryPills(${JSON.stringify(cats).replace(/"/g,'&quot;')}); runFeatureSearch();">${esc(c)}</span>`
+  ).join('');
+}
+
+async function runFeatureSearch() {
+  const q = document.getElementById('featSearchInput').value.trim();
+  const url = `/api/feature_search?q=${encodeURIComponent(q)}&cat=${encodeURIComponent(selectedFeatCat)}`;
+  const r = await fetch(url).then(x => x.json());
+  if (r.ok) renderFeatureCards(r.results || []);
+}
+
+function renderFeatureCards(items) {
+  const box = document.getElementById('featResultsGrid');
+  if (!items.length) {
+    box.innerHTML = `<div style="grid-column:1/-1;padding:28px;text-align:center;color:var(--ink-muted);">未找到匹配词条，试试搜「打孔」「掏空」「合并」「歪了」「居中」「特征树」</div>`;
+    return;
+  }
+  box.innerHTML = items.map(it => `
+    <div class="feat-card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <span class="badge slate">${esc(it.category)}</span>
+        <span class="kbd">${esc(it.shortcut)}</span>
+      </div>
+      <div class="feat-name">${esc(it.name)}</div>
+      <div class="menu-crumb" style="margin-top:0;">📍 ${esc(it.menu_path)}</div>
+      <div style="font-size:12.5px;color:var(--ink-secondary);line-height:1.55;">${esc(it.summary)}</div>
+      <div class="feat-tip">💡 <b>实战技巧：</b>${esc(it.tip)}</div>
+    </div>
+  `).join('');
+}
+
+/* ==================== WORKSPACE REFRESH & TELEMETRY ==================== */
+async function refreshAll() {
+  const r = await fetch('/api/report').then(x => x.json());
+  if (!r.ok) return toast('读取工作区失败：' + r.error, true);
+  curMode = r.mode;
+  curReport = r.report;
+
+  const mp = document.getElementById('modePill');
+  if (curMode === 'live') {
+    mp.className = 'badge live';
+    mp.textContent = '● 已直连 SolidWorks';
+  } else {
+    mp.className = 'badge demo';
+    mp.textContent = '● 离线仿真工作区';
+  }
+  document.getElementById('btnResetDemo').style.display = curMode === 'demo' ? '' : 'none';
+  document.getElementById('btnCreatePractice').style.display = (curMode === 'live' || r.installed?.versions?.length) ? '' : 'none';
+
+  document.getElementById('docTitle').textContent = curReport.doc_title || '未打开任何模型';
+  document.getElementById('docPath').textContent = curReport.doc_path || (r.no_active_doc ? '提示：当前 SolidWorks 未打开文档，可打开任意零件/装配体后点「刷新当前模型」，或点右上角生成练习零件。' : '');
+  document.getElementById('verLabel').textContent = curReport.sw_version_label || '--';
+
+  const s = curReport.summary;
+  const score = curReport.score ?? 100;
+  document.getElementById('ringScoreNum').textContent = score;
+  const arc = document.getElementById('scoreArc');
+  const circum = 138.2;
+  arc.style.strokeDashoffset = String(Math.max(0, circum - (circum * score) / 100));
+  arc.style.stroke = score >= 88 ? '#059669' : (score >= 68 ? '#D97706' : '#DC2626');
+  document.getElementById('kpiGrade').textContent = curReport.grade;
+
+  document.getElementById('kpiCount').textContent = `${s.distinct_parts} 种 / ${s.total_instances} 件`;
+  const procSummary = Object.entries(s.by_process).filter(([,v]) => v.distinct > 0).map(([k,v]) => `${k} ${v.distinct}`).join(' · ');
+  document.getElementById('kpiProc').textContent = procSummary || '等待载入零件';
+  document.getElementById('kpiMass').textContent = `${s.total_mass_kg} kg`;
+  document.getElementById('kpiIssues').textContent = `${s.error_count} 错 · ${s.warning_count} 警`;
+  document.getElementById('kpiIssues').style.color = s.error_count > 0 ? '#DC2626' : (s.warning_count > 0 ? '#D97706' : '#059669');
+
+  const totalIssues = (curReport.issues || []).length;
+  const auditBadge = document.getElementById('badgeAuditCnt');
+  auditBadge.textContent = totalIssues;
+  auditBadge.className = 'nav-badge' + (s.error_count > 0 ? ' alert' : '');
+  document.getElementById('badgeBomCnt').textContent = s.distinct_parts;
+
+  populatePartSelectors();
+  renderIssues();
+  renderPosterAndMaterialPanels();
+  renderBomTable();
+  await loadFeatureTree(true);
+  if (document.getElementById('paneExport').classList.contains('active')) refreshExportPreview();
+}
+
+function populatePartSelectors() {
+  const comps = curReport?.components || [];
+  for (const selId of ['treePartSelect', 'posterPartSelect', 'matPartSelect']) {
+    const sel = document.getElementById(selId);
+    if (!sel) continue;
+    const prev = sel.value;
+    sel.innerHTML = comps.map(c => {
+      const extra = selId === 'matPartSelect' ? `（当前材质：${c.material || '未指定'}）` : `（${c.canonical?.name || c.effective_process}）`;
+      return `<option value="${esc(c.id)}">${esc(c.file_name)} ${esc(extra)}</option>`;
+    }).join('');
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  }
+}
+
+/* ==================== FEATURE TREE CLEANER ==================== */
+async function loadFeatureTree(silentBadgeOnly=false) {
+  const comps = curReport?.components || [];
+  if (!comps.length) {
+    document.getElementById('badgeTreeCnt').textContent = '0';
+    document.getElementById('treeTableBody').innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:24px;">当前工作区暂无零件</td></tr>`;
+    return;
+  }
+  const sel = document.getElementById('treePartSelect');
+  const pid = sel.value || comps[0].id;
+  const comp = comps.find(c => c.id === pid) || comps[0];
+  const url = `/api/feature_tree?part_id=${encodeURIComponent(comp.id)}&file_path=${encodeURIComponent(comp.file_path)}`;
+  const r = await fetch(url).then(x => x.json());
+  if (!r.ok) {
+    if (!silentBadgeOnly) toast(r.error || '读取特征树失败', true);
+    return;
+  }
+  currentTreeData = r.tree;
+  const cleanTodo = (currentTreeData.default_name_count || 0) + (currentTreeData.orphan_sketch_count || 0);
+  document.getElementById('badgeTreeCnt').textContent = cleanTodo > 0 ? `${cleanTodo}待理` : '整洁';
+  renderFeatureTreeTable();
+}
+
+function renderFeatureTreeTable() {
+  if (!currentTreeData) return;
+  const feats = currentTreeData.features || [];
+  document.getElementById('treeStatsBadges').innerHTML = `
+    <span class="badge ${currentTreeData.default_name_count > 0 ? 'warn' : 'ok'}">默认流水号命名 ${currentTreeData.default_name_count} 项</span>
+    <span class="badge ${currentTreeData.orphan_sketch_count > 0 ? 'err' : 'ok'}">未引用闲置废草图 ${currentTreeData.orphan_sketch_count} 项</span>
+  `;
+  const tbody = document.getElementById('treeTableBody');
+  if (!feats.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--ink-muted);padding:24px;">该零件暂无可显示的三维特征</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = feats.map((f, i) => {
+    if (f.is_orphan_sketch) {
+      return `<tr style="background:#FFFBEB;">
+        <td style="font-family:var(--mono);color:var(--amber);font-weight:700;">#${String(f.index).padStart(2,'0')}</td>
+        <td><span class="badge warn">⚠️ ${esc(f.type_label)}</span></td>
+        <td><strong style="color:var(--amber);">${esc(f.name)}</strong> <span style="font-size:11.5px;color:var(--ink-muted);">（未被任何凸台/切除引用）</span></td>
+        <td>→</td>
+        <td>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-weight:700;color:var(--crimson);cursor:pointer;">
+            <input type="checkbox" class="orphan-del-chk" data-name="${esc(f.name)}" checked>
+            🗑️ 安全删除此闲置废草图
+          </label>
+        </td>
+        <td><button class="mini" onclick="locateInSw(${JSON.stringify(currentTreeData.file_path)}, ${JSON.stringify(f.name)})">🎯 定位</button></td>
+      </tr>`;
+    }
+    const statusBadge = f.has_warning
+      ? `<span class="badge err">⚠️ ${esc(f.type_label)}</span>`
+      : `<span class="badge ${f.is_default_name ? 'demo' : 'ok'}">${esc(f.type_label)}</span>`;
+    return `<tr>
+      <td style="font-family:var(--mono);font-weight:700;color:var(--ink-muted);">#${String(f.index).padStart(2,'0')}</td>
+      <td>${statusBadge}</td>
+      <td>
+        <strong>${esc(f.name)}</strong>
+        ${f.is_default_name ? '<span style="font-size:11px;color:var(--orange);margin-left:6px;">[建议规范命名]</span>' : ''}
+      </td>
+      <td style="color:var(--ink-muted);">→</td>
+      <td>
+        <input class="feat-rename-in" data-old="${esc(f.name)}" data-sug="${esc(f.suggested_name)}"
+          value="${esc(f.name)}" style="width:100%;max-width:300px;font-weight:600;">
+      </td>
+      <td><button class="mini" onclick="locateInSw(${JSON.stringify(currentTreeData.file_path)}, ${JSON.stringify(f.name)})">🎯 定位</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function fillSuggestedFeatureNames() {
+  let filled = 0;
+  document.querySelectorAll('.feat-rename-in').forEach(inp => {
+    const sug = inp.getAttribute('data-sug');
+    if (sug && inp.value !== sug) {
+      inp.value = sug;
+      inp.style.borderColor = '#EA580C';
+      inp.style.background = '#FFF7ED';
+      filled++;
+    }
+  });
+  toast(filled > 0 ? `已自动填入 ${filled} 项规范工序名称，点击「写回特征树」即可生效！` : '当前所有特征名称已符合规范！');
+}
+
+async function applyFeatureTreeChanges() {
+  if (!currentTreeData) return;
+  const renames = {};
+  document.querySelectorAll('.feat-rename-in').forEach(inp => {
+    const oldNm = inp.getAttribute('data-old');
+    const newNm = inp.value.trim();
+    if (oldNm && newNm && newNm !== oldNm) renames[oldNm] = newNm;
+  });
+  const delete_sketches = [...document.querySelectorAll('.orphan-del-chk:checked')].map(c => c.getAttribute('data-name'));
+  if (!Object.keys(renames).length && !delete_sketches.length) {
+    return toast('请先点击「一键填入全部规范建议名」或修改特征名后再提交', true);
+  }
+  const r = await fetch('/api/feature_tree_apply', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      part_id: currentTreeData.part_id,
+      file_path: currentTreeData.file_path,
+      renames,
+      delete_sketches,
+    })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '特征树更新失败', true);
+  toast(r.message);
+  await refreshAll();
+}
+
+/* ==================== SPEC POSTER & 4-VIEWS ==================== */
+async function generateSpecPoster() {
+  const comps = curReport?.components || [];
+  if (!comps.length) return toast('当前工作区没有零件', true);
+  const pid = document.getElementById('posterPartSelect').value || comps[0].id;
+  const comp = comps.find(c => c.id === pid) || comps[0];
+  const box = document.getElementById('posterResultBox');
+  box.innerHTML = `<div style="margin-top:12px;font-size:13px;color:var(--ink-muted);">正在合成 1920×1200 高清工程规格铭牌海报...</div>`;
+  const r = await fetch('/api/export_spec_poster', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ part_id: comp.id, file_path: comp.file_path })
+  }).then(x => x.json());
+  if (!r.ok) {
+    box.innerHTML = '';
+    return toast(r.error || '生成海报失败', true);
+  }
+  toast(r.message);
+  box.innerHTML = `
+    <div class="poster-stage">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <span class="badge ${r.is_live_render ? 'live' : 'demo'}">${r.is_live_render ? '✨ 已嵌入 SolidWorks 真实四视角渲染图' : '📐 工程蓝图矢量投影预览（直连 SW 后自动嵌入真实渲染）'}</span>
+        <a href="${r.download_url}" style="text-decoration:none;">
+          <button type="button" class="mini btn-orange">⬇ 下载 1920×1200 原图 PNG (${esc(r.file_name)})</button>
+        </a>
+      </div>
+      <img src="${r.preview_url}&t=${Date.now()}" alt="${esc(r.file_name)}">
+    </div>
+  `;
+}
+
+async function exportFourViews() {
+  const box = document.getElementById('fourViewsBox');
+  box.innerHTML = '<div style="margin-top:10px;color:var(--ink-muted);font-size:12.5px;">正在操控 SolidWorks 隐藏基准面杂线并渲染四视角 PNG...</div>';
+  const comps = curReport?.components || [];
+  const pid = document.getElementById('posterPartSelect')?.value;
+  const comp = comps.find(c => c.id === pid);
+  const r = await fetch('/api/export_four_views', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ file_path: comp ? comp.file_path : '' })
+  }).then(x => x.json());
+  if (!r.ok) {
+    box.innerHTML = `<div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--orange-soft);border:1px solid var(--orange-border);color:var(--orange);font-size:12.5px;">💡 ${esc(r.error)}（离线模式下可直接点击左侧按钮生成带矢量三视图的 1920×1200 工程规格海报！）</div>`;
+    return;
+  }
+  toast(r.message);
+  box.innerHTML = `
+    <div style="margin-top:10px;font-size:13px;">
+      <a href="${r.download_url}" style="color:var(--emerald);font-weight:700;">⬇ 打包下载全部 4 张无杂线高清视图 ZIP</a>
+    </div>
+    <div class="views-grid">
+      ${(r.images || []).map(im => `<div class="vcard"><img src="${im.url}" alt="${esc(im.name)}">${esc(im.name)}</div>`).join('')}
+    </div>`;
+}
+
+/* ==================== CONNECTION & SAMPLE PART ==================== */
+async function connectLive(allowLaunch) {
+  const prog_id = document.getElementById('swVerSelect').value;
+  if (allowLaunch) toast('正在启动并桥接本机 SolidWorks，首次启动约需 10~25 秒...');
+  const r = await fetch('/api/set_mode', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ mode: 'live', prog_id, allow_launch: allowLaunch })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '连接失败', true);
+  toast(r.message || '已连接 SolidWorks');
+  await refreshAll();
+}
+
+async function switchToDemo(reset) {
+  const r = await fetch('/api/set_mode', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ mode: 'demo', reset })
+  }).then(x => x.json());
+  if (r.ok) {
+    toast(reset ? '已重置内置示例总装数据' : '已切换至离线仿真工作区');
+    await refreshAll();
+  }
+}
+
+async function createSamplePart() {
+  toast('正在 SolidWorks 中自动创建新手练习零件...');
+  const r = await fetch('/api/create_sample_part', { method: 'POST', body: '{}' }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '生成失败', true);
+  toast(r.message);
+  await refreshAll();
+}
+
+async function mountSwTaskpane() {
+  toast('正在本地离线构建并将 Rockbell 挂载到 SolidWorks 内部右侧任务窗格...');
+  const r = await fetch('/api/mount_taskpane', { method: 'POST', body: '{}' }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '挂载任务窗格失败', true);
+  toast(r.message);
+  await refreshAll();
+}
+
+/* ==================== AUDIT & HOMEWORK RESCUE ==================== */
+function setIssueFilter(f) {
+  issueFilter = f;
+  renderIssues();
+}
+
+function renderIssues() {
+  if (!curReport) return;
+  const all = curReport.issues || [];
+  document.getElementById('cntAll').textContent = all.length;
+  document.getElementById('cntErr').textContent = all.filter(x => x.severity === 'error').length;
+  document.getElementById('cntWarn').textContent = all.filter(x => x.severity === 'warning').length;
+  document.getElementById('cntInfo').textContent = all.filter(x => x.severity === 'info').length;
+
+  const list = issueFilter === 'all' ? all : all.filter(x => x.severity === issueFilter);
+  const box = document.getElementById('issueList');
+  if (!list.length) {
+    box.innerHTML = `<div style="padding:26px;text-align:center;color:var(--emerald);font-weight:700;background:var(--emerald-soft);border-radius:10px;">🎉 当前筛选条件下没有任何扣分项，模型非常健康！</div>`;
+    return;
+  }
+  box.innerHTML = list.map(it => {
+    const sevBadge = it.severity === 'error'
+      ? '<span class="badge err">❌ 高危必改</span>'
+      : (it.severity === 'warning' ? '<span class="badge warn">⚠️ 规范警告</span>' : '<span class="badge slate">ℹ️ 图纸提醒</span>');
+    let quickBtn = '';
+    if (it.auto_fix === 'fix_mmgs') {
+      quickBtn = `<button class="mini btn-emerald" onclick="fixUnitMmgs(${JSON.stringify(it.part_id)}, ${JSON.stringify(it.file_path)})">⚡ 一键切回毫米 (MMGS)</button>`;
+    } else if (it.auto_fix === 'pick_material') {
+      quickBtn = `<button class="mini btn-soft" onclick="jumpToMaterialFor(${JSON.stringify(it.part_id)})">🎨 去一键赋常用材料</button>`;
+    }
+    return `<div class="issue-card ${esc(it.severity)}">
+      <div class="issue-hdr">
+        ${sevBadge}
+        <strong>${esc(it.file_name)}</strong>
+        <span style="color:var(--ink-secondary);">— ${esc(it.detail)}</span>
+        <div class="spacer"></div>
+        ${quickBtn}
+        <button class="mini btn-dark" onclick="locateInSw(${JSON.stringify(it.file_path)}, ${JSON.stringify(it.feature_name || '')})">🎯 在 SW 中定位${it.feature_name ? '「'+esc(it.feature_name)+'」' : ''}</button>
+      </div>
+      <div class="issue-guide"><b>为什么会扣分/翻车：</b>${esc(it.why)}\n<b>新手修复步骤：</b>\n${esc(it.how)}</div>
+    </div>`;
+  }).join('');
+}
+
+async function locateInSw(filePath, featureName) {
+  const r = await fetch('/api/locate', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ file_path: filePath, feature_name: featureName })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error, true);
+  toast(r.message);
+}
+
+async function fixUnitMmgs(partId, filePath) {
+  const r = await fetch('/api/fix_mmgs', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ part_id: partId, file_path: filePath })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error, true);
+  toast(r.message);
+  await refreshAll();
+}
+
+function jumpToMaterialFor(partId) {
+  switchTab('poster');
+  const sel = document.getElementById('matPartSelect');
+  if (sel) sel.value = partId;
+  sel?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function renderMaterialCards() {
+  const box = document.getElementById('matGrid');
+  box.innerHTML = allMaterials.map(m => `
+    <div class="mat-item ${m.id === selectedMatId ? 'selected' : ''}" onclick="selectedMatId='${esc(m.id)}'; renderMaterialCards();">
+      <div style="display:flex;justify-content:space-between;font-weight:800;font-size:13px;">
+        <span>${esc(m.label)}</span>
+        <span style="font-family:var(--mono);color:var(--orange);">${m.density_g_cm3} g/cm³</span>
+      </div>
+      <div style="font-size:11.5px;font-weight:700;color:var(--emerald);margin-top:4px;">默认工艺：${esc(m.default_process)}</div>
+      <div style="font-size:11.5px;color:var(--ink-muted);margin-top:4px;line-height:1.45;">${esc(m.tip)}</div>
+    </div>
+  `).join('');
+}
+
+function renderPosterAndMaterialPanels() {
+  if (!curReport) return;
+  const vc = document.getElementById('verCompatBox');
+  vc.innerHTML = (curReport.version_compatibility || []).map(v => `
+    <div style="padding:8px 11px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-light);font-size:12px;display:flex;justify-content:space-between;gap:8px;">
+      <strong>${esc(v.year)}</strong>
+      <span style="color:${v.native_ok ? 'var(--emerald)' : 'var(--amber)'};font-weight:700;">${v.native_ok ? '✅ ' : '⚠️ '}${esc(v.advice)}</span>
+    </div>
+  `).join('');
+
+  const tbody = document.getElementById('printEstBody');
+  tbody.innerHTML = (curReport.components || []).map(c => {
+    const pe = c.print_estimate || {};
+    const fitOk = pe.smallest_fit_printer && !pe.smallest_fit_printer.includes('拆件');
+    return `<tr>
+      <td style="font-family:var(--mono);">${c.index}</td>
+      <td><strong>${esc(c.file_name)}</strong></td>
+      <td style="font-family:var(--mono);">${esc(pe.bbox_str)}</td>
+      <td><span class="badge ${fitOk ? 'ok' : 'err'}">${esc(pe.smallest_fit_printer)}</span></td>
+      <td>约 <b>${pe.est_filament_g} g</b> <span style="color:var(--ink-muted);">(实心 ${pe.solid_pla_g}g)</span></td>
+      <td style="font-family:var(--mono);color:var(--emerald);font-weight:700;">≈ ¥${pe.self_cost_rmb}</td>
+      <td style="font-family:var(--mono);color:var(--orange);font-weight:700;">≈ ¥${pe.shop_cost_rmb}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function applySelectedMaterial() {
+  if (!curReport || !curReport.components.length) return toast('当前没有可赋材质的零件', true);
+  const pid = document.getElementById('matPartSelect').value;
+  const comp = curReport.components.find(c => c.id === pid) || curReport.components[0];
+  const r = await fetch('/api/assign_material', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ part_id: comp.id, file_path: comp.file_path, material_id: selectedMatId })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error, true);
+  toast(r.message);
+  await refreshAll();
+}
+
+async function exportHomeworkZip() {
+  const box = document.getElementById('hwResult');
+  box.textContent = '正在收齐引用零件并封装低版本兼容包...';
+  const r = await fetch('/api/export_homework_zip', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      include_low_version_rescue: document.getElementById('chkHwRescue').checked,
+      include_four_views: document.getElementById('chkHwViews').checked,
+    })
+  }).then(x => x.json());
+  if (!r.ok) { box.textContent = ''; return toast(r.error, true); }
+  box.innerHTML = `<span style="color:var(--emerald);font-weight:700;">✅ 已生成（共 ${r.packed_files} 个文件 · ${r.size_kb} KB）：</span> <a href="${r.download_url}" style="color:var(--orange);font-weight:800;">⬇ 点击下载 ${esc(r.zip_name)}</a>`;
+  toast('交作业防丢件与低版本急救包已生成！');
+}
+
+/* ==================== BOM & EXCEL SYNC ==================== */
+function renderBomTable() {
+  if (!curReport) return;
+  const tbody = document.getElementById('bomTableBody');
+  tbody.innerHTML = (curReport.components || []).map(c => {
+    const cn = c.canonical || {};
+    const hBadge = c.health === 'ok'
+      ? '<span class="badge ok">✅ 合格</span>'
+      : (c.health === 'error' ? `<span class="badge err">❌ ${c.issue_counts.error}错</span>` : `<span class="badge warn">⚠️ ${c.issue_counts.warning}警</span>`);
+    return `<tr>
+      <td style="font-family:var(--mono);">${c.index}</td>
+      <td><strong>${esc(c.file_name)}</strong></td>
+      <td style="font-family:var(--mono);font-weight:700;color:var(--orange);">${esc(cn.part_no || '—')}</td>
+      <td>${esc(cn.name || '—')}</td>
+      <td style="font-family:var(--mono);font-weight:800;">${c.qty}</td>
+      <td>${esc(c.material || '未指定')}</td>
+      <td><span class="badge slate">${esc(c.effective_process)}</span></td>
+      <td>${esc(cn.finish || '—')}</td>
+      <td style="font-family:var(--mono);">${c.mass_g}</td>
+      <td style="font-family:var(--mono);font-weight:700;">${c.subtotal_mass_g}</td>
+      <td>${c.has_drawing ? '<span class="badge ok">已备</span>' : '<span style="color:var(--ink-muted);">无</span>'}</td>
+      <td>${hBadge}</td>
+      <td><button class="mini" onclick="locateInSw(${JSON.stringify(c.file_path)}, '')">🎯 定位</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function onExcelSelected(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const bytes = new Uint8Array(reader.result);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    const b64 = btoa(binary);
+    const r = await fetch('/api/excel_diff', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ data_b64: b64 })
+    }).then(x => x.json());
+    input.value = '';
+    if (!r.ok) return toast(r.error || '解析 Excel 失败', true);
+    renderExcelDiff(r);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function renderExcelDiff(diffRes) {
+  const box = document.getElementById('excelDiffBox');
+  box.style.display = 'block';
+  const diffs = diffRes.diffs || [];
+  pendingUpdatesByPath = diffRes.updates_by_path || {};
+  if (!diffs.length) {
+    box.innerHTML = `<div style="padding:14px;border-radius:8px;background:var(--bg-subtle);color:var(--ink-muted);">未检测到任何属性变更（Excel 内容与当前模型属性完全一致）。</div>`;
+    return;
+  }
+  box.innerHTML = `
+    <div style="padding:14px;border-radius:10px;background:var(--orange-soft);border:1px solid var(--orange-border);">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+        <strong>🔍 检测到 ${diffRes.changed_parts} 个零件共 ${diffs.length} 处属性修改（确认无误后点击右侧写回）：</strong>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-emerald" onclick="applyExcelUpdates()">✅ 确认批量写回零件属性</button>
+          <button onclick="document.getElementById('excelDiffBox').style.display='none'">取消</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>零件文件</th><th>属性字段</th><th>原值</th><th>→</th><th>新写入值</th></tr></thead>
+          <tbody>
+            ${diffs.map(d => `<tr>
+              <td><strong>${esc(d.file_name)}</strong></td>
+              <td><span class="badge slate">${esc(d.field)}</span></td>
+              <td style="color:var(--ink-muted);text-decoration:line-through;">${esc(d.old_value || '(空)')}</td>
+              <td>→</td>
+              <td style="color:var(--emerald);font-weight:800;">${esc(d.new_value)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+async function applyExcelUpdates() {
+  if (!pendingUpdatesByPath) return;
+  const r = await fetch('/api/apply_properties', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ updates_by_path: pendingUpdatesByPath })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '写回失败', true);
+  document.getElementById('excelDiffBox').style.display = 'none';
+  pendingUpdatesByPath = null;
+  toast(r.message);
+  await refreshAll();
+}
+
+/* ==================== TEMPLATED RELEASE EXPORT ==================== */
+function getSelectedFormats() {
+  return [...document.querySelectorAll('.fmt-chk:checked')].map(c => c.value);
+}
+
+function insertToken(tok) {
+  const inp = document.getElementById('tplInput');
+  const start = inp.selectionStart ?? inp.value.length;
+  const end = inp.selectionEnd ?? inp.value.length;
+  const prefix = (start > 0 && inp.value[start - 1] !== '_' && inp.value[start - 1] !== '-') ? '_' : '';
+  inp.value = inp.value.slice(0, start) + prefix + tok + inp.value.slice(end);
+  inp.focus();
+  refreshExportPreview();
+}
+
+async function refreshExportPreview() {
+  const fmts = getSelectedFormats();
+  const r = await fetch('/api/preview_export', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      template: document.getElementById('tplInput').value,
+      formats: fmts,
+      group_by_process: document.getElementById('chkGroupProc').checked,
+      skip_standard_parts: document.getElementById('chkSkipStd').checked,
+    })
+  }).then(x => x.json());
+  if (!r.ok) return;
+  const tbody = document.getElementById('exportPreviewBody');
+  const plan = r.plan || [];
+  if (!plan.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--ink-muted);padding:20px;">请至少勾选一种导出格式</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = plan.map(p => `<tr>
+    <td><strong>${esc(p.source_file)}</strong></td>
+    <td><span class="badge slate">${esc(p.process)}</span></td>
+    <td style="font-family:var(--mono);font-weight:700;">x${p.qty}</td>
+    <td style="font-family:var(--mono);color:var(--orange);font-weight:700;">${esc(p.stem)}</td>
+    <td style="font-family:var(--mono);font-size:12px;color:var(--ink-secondary);">${(p.outputs || []).map(o => esc(o.rel_path)).join('<br>')}</td>
+  </tr>`).join('');
+}
+
+async function runReleaseZip() {
+  const fmts = getSelectedFormats();
+  if (!fmts.length) return toast('请至少勾选一种要导出的加工文件格式', true);
+  const box = document.getElementById('exportResultBox');
+  box.textContent = '正在按模板转换格式并封装发厂加工 ZIP...';
+  const r = await fetch('/api/export_release_zip', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      template: document.getElementById('tplInput').value,
+      formats: fmts,
+      group_by_process: document.getElementById('chkGroupProc').checked,
+      skip_standard_parts: document.getElementById('chkSkipStd').checked,
+    })
+  }).then(x => x.json());
+  if (!r.ok) { box.textContent = ''; return toast(r.error || '导出失败', true); }
+  box.innerHTML = `<span style="color:var(--emerald);font-weight:700;">✅ 已生成（含 ${r.exported_count} 份加工文件 + BOM总表 · ${r.size_kb} KB）：</span> <a href="${r.download_url}" style="color:var(--orange);font-weight:800;">⬇ 点击下载 ${esc(r.zip_name)}</a>`;
+  toast('发厂加工包已封装完成！');
+}
+
+window.addEventListener('DOMContentLoaded', initApp);
+</script>
+</body>
+</html>

@@ -1,0 +1,32 @@
+# Python virtual environments & caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Local runtime exports, compiled local add-in binaries & temporary CAD artifacts
+addin/bin/
+exports/
+output/
+tmp/
+*.zip
+*.xlsx
+*.SLDPRT
+*.SLDASM
+*.SLDDRW
+*.step
+*.stp
+*.stl
+*.x_t
+*.igs
+*.dxf
+*.dwg
+!macros/*.bas
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

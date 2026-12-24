@@ -1,0 +1,13 @@
+# ====================================================================
+# Rockbell Dependencies (MIT / HPND / PSF Permissive Licenses Only)
+# ====================================================================
+
+# Styled Excel (.xlsx) BOM generation & round-trip property sync
+openpyxl>=3.1.0
+
+# High-resolution Engineering Tech-Spec Poster PNG composition
+Pillow>=10.0.0
+
+# Windows COM late-binding bridge for SolidWorks 2018–2026+
+# (Automatically skipped on macOS/Linux where Demo Mode still runs cleanly)
+pywin32>=306; sys_platform == "win32"
