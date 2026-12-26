@@ -112,13 +112,36 @@ if (-not (Test-IsAdmin)) {
 if ($Action -eq "Install") {
     $DllFile = Invoke-BuildAddin
 
+    # Clear legacy HKLM add-in GUIDs and stale per-user HKCU COM overrides so HKLM registration takes clean effect
+    $regExe = "$env:SystemRoot\System32\reg.exe"
+    foreach ($g in $LegacyGuids) {
+        & $regExe delete "HKLM\SOFTWARE\SolidWorks\AddIns\$g" /f /reg:64 2>$null | Out-Null
+        $oldS = "HKCU:\Software\SolidWorks\AddInsStartup\$g"
+        if (Test-Path $oldS) { Remove-Item -Path $oldS -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    foreach ($staleSub in @(
+        "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin",
+        "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin2",
+        "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin3",
+        "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin4",
+        "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin5",
+        "HKCU:\Software\Classes\Rockbell.TaskpaneUI",
+        "HKCU:\Software\Classes\Rockbell.TaskpaneUI2",
+        "HKCU:\Software\Classes\Rockbell.TaskpaneUI3",
+        "HKCU:\Software\Classes\Rockbell.TaskpaneUI4",
+        "HKCU:\Software\Classes\Rockbell.TaskpaneUI5",
+        "HKCU:\Software\Classes\CLSID\$AddinGuid",
+        "HKCU:\Software\Classes\CLSID\{1AE5F312-91F0-4E77-8C13-53F290C11E66}"
+    )) {
+        if (Test-Path $staleSub) { Remove-Item -Path $staleSub -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
     Write-Host "[Rockbell] 正在注册 64 位 COM 组件 (RegAsm /codebase)..." -ForegroundColor Cyan
     & $RegAsmExe $DllFile /codebase /nologo
     if ($LASTEXITCODE -ne 0) {
         throw "RegAsm 注册失败 (exit code: $LASTEXITCODE)"
     }
 
-    $regExe = "$env:SystemRoot\System32\reg.exe"
     $hklmRaw = "HKLM\SOFTWARE\SolidWorks\AddIns\$AddinGuid"
     & $regExe add $hklmRaw /ve /t REG_DWORD /d 1 /f /reg:64 | Out-Null
     & $regExe add $hklmRaw /v "Title" /t REG_SZ /d "Rockbell Studio 离线建模助手与发厂台" /f /reg:64 | Out-Null
