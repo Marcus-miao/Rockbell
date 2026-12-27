@@ -867,6 +867,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 highlight_clashes = bool(payload.get("highlight_clashes", True))
                 clash_list = _STATE.last_clash_names if highlight_clashes else []
                 interferences = _STATE.last_interferences if highlight_clashes else []
+                raw_motion_studies = None
+                base_xforms_by_inst = None
+                has_native_explode = False
                 if _STATE.mode == "live":
                     scene_res = _STATE.bridge.export_scene_meshes_for_viewer(
                         target_path=str(payload.get("file_path") or ""),
@@ -875,6 +878,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                     doc_title = scene_res["doc_title"]
                     ver_lbl = scene_res["sw_version_label"]
                     scene_items = scene_res["scene_items"]
+                    raw_motion_studies = scene_res.get("raw_motion_studies")
+                    base_xforms_by_inst = scene_res.get("base_xforms_by_inst")
+                    has_native_explode = bool(scene_res.get("has_native_explode", False))
                 else:
                     snap = _STATE.demo_ws.get_snapshot()
                     doc_title = snap.get("doc_title") or "RC-2026_四轮巡检小车总装.SLDASM"
@@ -884,11 +890,17 @@ class RockbellHandler(BaseHTTPRequestHandler):
                         interferences = _STATE.demo_ws.asm_doctor_state.get("interferences") or []
                     scene_items = build_demo_scene_components(snap, clash_part_ids=clash_list)
 
+                if payload.get("custom_title"):
+                    doc_title = str(payload["custom_title"])
+
                 built = build_interactive_3d_html(
                     doc_title=doc_title,
                     sw_version_label=ver_lbl,
                     scene_items=scene_items,
                     interferences=interferences,
+                    raw_motion_studies=raw_motion_studies,
+                    base_xforms_by_inst=base_xforms_by_inst,
+                    has_native_explode=has_native_explode,
                 )
                 ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
                 stem = _safe_stem(os.path.splitext(doc_title)[0])

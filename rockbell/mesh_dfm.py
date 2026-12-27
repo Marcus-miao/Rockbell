@@ -434,6 +434,7 @@ def analyze_part_mesh_dfm(
     up_dir: Vec3 = (0.0, 1.0, 0.0),
     thin_crit_mm: float = 0.85,
     thin_warn_mm: float = 1.50,
+    max_rays: int = 3200,
 ) -> Dict[str, Any]:
     """Run full 3-mode geometric DFM analysis on a triangle mesh (in millimeters):
     1. `overhang_flags` (0=ok, 1=warn 30..45deg, 2=severe <30deg/floating roof)
@@ -530,7 +531,7 @@ def analyze_part_mesh_dfm(
     thin_flags = [0] * n_tris
     min_wall_found = 999.0
     thin_area = 0.0
-    stride = max(1, n_tris // 3200)
+    stride = max(1, n_tris // max(60, int(max_rays)))
 
     for idx in range(0, n_tris, stride):
         if areas[idx] <= 1e-4:

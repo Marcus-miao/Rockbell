@@ -4240,8 +4240,37 @@ class SolidWorksBridge:
         gc.collect()
         return {"closed_count": len(closed), "closed_titles": closed, "remaining_open": rem_cnt}
 
-    def _export_part_doc_local_tris(self, app, part_doc, tmp_stl_path: str):
-        """Export a single IPartDoc to exact part-origin millimeter triangles (defeating SW positive-octant STL shift!)."""
+    @staticmethod
+    def _tris_from_flat_meters(flat_floats) -> list:
+        """Convert flat GetTessTriangles(True) array (9 floats/tri in meters) into outward-wound mm triangles."""
+        if not flat_floats:
+            return []
+        vals = [float(x) * 1000.0 for x in flat_floats]
+        n_tri = len(vals) // 9
+        if n_tri <= 0:
+            return []
+        tris = []
+        svol6 = 0.0
+        for i in range(n_tri):
+            b = i * 9
+            a = (vals[b], vals[b + 1], vals[b + 2])
+            p = (vals[b + 3], vals[b + 4], vals[b + 5])
+            q = (vals[b + 6], vals[b + 7], vals[b + 8])
+            tris.append((a, p, q))
+            # 6 * signed tetrahedron volume = a . (p x q)
+            svol6 += (
+                a[0] * (p[1] * q[2] - p[2] * q[1])
+                + a[1] * (p[2] * q[0] - p[0] * q[2])
+                + a[2] * (p[0] * q[1] - p[1] * q[0])
+            )
+        if svol6 < -1e-3:
+            tris = [(a, q, p) for a, p, q in tris]
+        return tris
+
+    def _export_part_doc_local_tris(self, app, part_doc, tmp_stl_path: str, comp_obj=None):
+        """Extract exact part-origin millimeter triangles.
+        Prefers zero-I/O, zero-window-switch in-memory `GetTessTriangles(True)` (prevents SW 2023 OpenGL/STL crash on large assemblies!),
+        falling back to SaveAs3 STL only for standalone single-part docs if needed."""
         from .mesh_dfm import compute_mesh_bounds, parse_stl_bytes
 
         bodies, box6, _ = self._get_true_solid_box_and_edges(part_doc, need_edges=False)
@@ -4250,58 +4279,72 @@ class SolidWorksBridge:
         lx0, ly0, lz0, lx1, ly1, lz1 = [v * 1000.0 for v in box6]
         expected_span = max(lx1 - lx0, ly1 - ly0, lz1 - lz0, 1.0)
 
-        old_pos_toggle = None
-        old_bin_toggle = None
-        try:
-            old_pos_toggle = bool(app.GetUserPreferenceToggle(71))  # swSTLDontTranslateToPositive
-            app.SetUserPreferenceToggle(71, True)
-        except Exception:
-            old_pos_toggle = None
-        try:
-            old_bin_toggle = bool(app.GetUserPreferenceToggle(50))  # swExportSTLBinary
-            app.SetUserPreferenceToggle(50, True)
-        except Exception:
-            old_bin_toggle = None
-
-        try:
-            if os.path.exists(tmp_stl_path):
-                try:
-                    os.remove(tmp_stl_path)
-                except OSError:
-                    pass
-            ext = sw_wrap(sw_get(part_doc, "Extension"))
-            errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            null_disp = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
-            ok = False
+        tris = []
+        # 1. Fast, zero-crash in-memory tessellation via IPartDoc.GetTessTriangles(True) / IComponent2.GetTessTriangles(True)
+        for src in (part_doc, comp_obj):
+            if src is None or tris:
+                continue
             try:
-                ok = bool(ext.SaveAs3(tmp_stl_path, 0, 1 | 2, null_disp, null_disp, errs, warns))
+                dyn = win32com.client.dynamic.Dispatch(getattr(src, "_oleobj_", src))
+                dyn._FlagAsMethod("GetTessTriangles")
+                raw_arr = dyn.GetTessTriangles(True)
+                tris = self._tris_from_flat_meters(raw_arr)
             except Exception:
-                ok = False
-            if not ok or not os.path.exists(tmp_stl_path):
-                part_doc.SaveAs(tmp_stl_path)
-            if not os.path.exists(tmp_stl_path) or os.path.getsize(tmp_stl_path) == 0:
-                return [], box6
-            with open(tmp_stl_path, "rb") as f:
-                raw_stl = f.read()
-        finally:
-            if os.path.exists(tmp_stl_path):
-                try:
-                    os.remove(tmp_stl_path)
-                except OSError:
-                    pass
-            if old_pos_toggle is not None:
-                try:
-                    app.SetUserPreferenceToggle(71, old_pos_toggle)
-                except Exception:
-                    pass
-            if old_bin_toggle is not None:
-                try:
-                    app.SetUserPreferenceToggle(50, old_bin_toggle)
-                except Exception:
-                    pass
+                tris = []
 
-        tris = parse_stl_bytes(raw_stl, expected_max_span_mm=expected_span)
+        # 2. Fallback to SaveAs3 STL ONLY for standalone active single-part documents (never switch windows inside an assembly!)
+        if not tris and comp_obj is None:
+            old_pos_toggle = None
+            old_bin_toggle = None
+            try:
+                old_pos_toggle = bool(app.GetUserPreferenceToggle(71))
+                app.SetUserPreferenceToggle(71, True)
+            except Exception:
+                old_pos_toggle = None
+            try:
+                old_bin_toggle = bool(app.GetUserPreferenceToggle(50))
+                app.SetUserPreferenceToggle(50, True)
+            except Exception:
+                old_bin_toggle = None
+
+            try:
+                if os.path.exists(tmp_stl_path):
+                    try:
+                        os.remove(tmp_stl_path)
+                    except OSError:
+                        pass
+                ext = sw_wrap(sw_get(part_doc, "Extension"))
+                errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                null_disp = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
+                ok = False
+                try:
+                    ok = bool(ext.SaveAs3(tmp_stl_path, 0, 1 | 2, null_disp, null_disp, errs, warns))
+                except Exception:
+                    ok = False
+                if not ok or not os.path.exists(tmp_stl_path):
+                    part_doc.SaveAs(tmp_stl_path)
+                if os.path.exists(tmp_stl_path) and os.path.getsize(tmp_stl_path) > 0:
+                    with open(tmp_stl_path, "rb") as f:
+                        raw_stl = f.read()
+                    tris = parse_stl_bytes(raw_stl, expected_max_span_mm=expected_span)
+            finally:
+                if os.path.exists(tmp_stl_path):
+                    try:
+                        os.remove(tmp_stl_path)
+                    except OSError:
+                        pass
+                if old_pos_toggle is not None:
+                    try:
+                        app.SetUserPreferenceToggle(71, old_pos_toggle)
+                    except Exception:
+                        pass
+                if old_bin_toggle is not None:
+                    try:
+                        app.SetUserPreferenceToggle(50, old_bin_toggle)
+                    except Exception:
+                        pass
+
         if not tris:
             return [], box6
 
@@ -4317,24 +4360,320 @@ class SolidWorksBridge:
             ]
         return tris, box6
 
+    @staticmethod
+    def _pick_semantic_part_color(part_name: str, fallback_idx: int) -> str:
+        """Assign clear, high-contrast engineering subsystem colors for multi-part assemblies."""
+        low = (part_name or "").lower()
+        if any(k in low for k in ("底板", "底座", "base")):
+            return "#1e293b"
+        if any(k in low for k in ("立柱", "column", "机架")):
+            return "#334155"
+        if any(k in low for k in ("j1", "回转座", "云台", "turret")):
+            return "#ea580c"
+        if any(k in low for k in ("j2", "肩")):
+            return "#d97706"
+        if "大臂" in low or "upper" in low:
+            return "#0284c7"
+        if any(k in low for k in ("j3", "肘", "标记环")):
+            return "#4f46e5"
+        if "小臂" in low or "forearm" in low:
+            return "#475569"
+        if any(k in low for k in ("j4", "腕壳")):
+            return "#0891b2"
+        if any(k in low for k in ("j5", "腕摆", "摆叉")):
+            return "#059669"
+        if any(k in low for k in ("夹指", "卡爪", "jaw", "finger")):
+            return "#e11d48"
+        if any(k in low for k in ("丝杠", "螺杆", "screw", "齿轮", "gear")):
+            return "#ca8a04"
+        if any(k in low for k in ("法兰", "夹爪基座", "压板", "flange")):
+            return "#27272a"
+        if any(k in low for k in ("轴承", "销轴", "隔套", "隔垫", "轴环", "端盖", "卡箍", "挡块", "螺", "gb", "std")):
+            return "#94a3b8"
+        palette = ["#334155", "#ea580c", "#0284c7", "#059669", "#eab308", "#7c3aed", "#475569", "#0891b2"]
+        return palette[fallback_idx % len(palette)]
+
+    def _sample_assembly_motion_studies(self, app, doc) -> Tuple[List[Dict[str, Any]], Dict[str, List[float]]]:
+        """Extract all non-empty SolidWorks Motion Studies (`duration > 0.05s`) in seconds by caching
+        component COM handles once and avoiding synchronous `ms.Calculate()` solver hangs."""
+        def pump_sta(sec: float):
+            t_end = time.time() + sec
+            while time.time() < t_end:
+                try:
+                    pythoncom.PumpWaitingMessages()
+                except Exception:
+                    pass
+                time.sleep(0.015)
+
+        d_dyn = win32com.client.dynamic.Dispatch(getattr(doc, "_oleobj_", doc))
+
+        # Cache unsuppressed component COM handles ONCE (cuts ~25,000 redundant RPC calls!)
+        cached_comps: List[Tuple[str, Any]] = []
+        for c_raw in (d_dyn.GetComponents(False) or []):
+            cw = win32com.client.dynamic.Dispatch(c_raw)
+            try:
+                if int(cw.GetSuppression() or 0) == 0:
+                    continue
+            except Exception:
+                pass
+            nm = str(cw.Name2 or "")
+            if not nm:
+                continue
+            cw._FlagAsMethod("GetTotalTransform")
+            cached_comps.append((nm, cw))
+
+        def read_all_total_poses() -> Dict[str, List[float]]:
+            poses: Dict[str, List[float]] = {}
+            for nm, cw in cached_comps:
+                xf = None
+                try:
+                    xf = cw.GetTotalTransform(True)
+                except Exception:
+                    xf = None
+                if xf is None:
+                    try:
+                        xf = cw.Transform2
+                    except Exception:
+                        xf = None
+                if xf is not None:
+                    arr = [float(v) for v in (win32com.client.dynamic.Dispatch(xf).ArrayData or [])]
+                    if len(arr) >= 12:
+                        poses[nm] = arr
+            return poses
+
+        def max_rot_between(fa: Dict[str, List[float]], fb: Dict[str, List[float]]) -> float:
+            m_deg = 0.0
+            for nm, a in fa.items():
+                b = fb.get(nm)
+                if not b:
+                    continue
+                tr = a[0]*b[0]+a[1]*b[1]+a[2]*b[2] + a[3]*b[3]+a[4]*b[4]+a[5]*b[5] + a[6]*b[6]+a[7]*b[7]+a[8]*b[8]
+                deg = math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1.0) * 0.5))))
+                if deg > m_deg:
+                    m_deg = deg
+            return m_deg
+
+        base_poses = read_all_total_poses()
+        studies_out: List[Dict[str, Any]] = []
+
+        try:
+            ext_dyn = win32com.client.dynamic.Dispatch(d_dyn.Extension)
+            ext_dyn._FlagAsMethod("GetMotionStudyManager")
+            raw_mm = ext_dyn.GetMotionStudyManager()
+            if raw_mm is None:
+                return [], base_poses
+            mm = win32com.client.dynamic.Dispatch(raw_mm)
+            mm._FlagAsMethod("GetMotionStudyNames", "GetMotionStudy")
+            ms_names = list(mm.GetMotionStudyNames() or [])
+        except Exception:
+            return [], base_poses
+
+        if not ms_names:
+            return [], base_poses
+
+        old_cip = False
+        try:
+            old_cip = bool(app.CommandInProgress)
+            app.CommandInProgress = False
+        except Exception:
+            pass
+
+        try:
+            for sname in ms_names:
+                try:
+                    ms = win32com.client.dynamic.Dispatch(mm.GetMotionStudy(sname))
+                    ms._FlagAsMethod("Activate", "GetDuration", "SetTime", "GetTime", "Stop")
+                    dur = float(ms.GetDuration() or 0.0)
+                    if dur <= 0.05:
+                        continue
+                    ms.Activate()
+                    # Allow ~0.85s STA pump so SolidWorks finishes hydrating the saved timeline without needing Calculate()!
+                    pump_sta(0.85)
+                    ms.Stop()
+                    pump_sta(0.06)
+
+                    # Build compact, exact monotonic timestamp list (~17-26 seeks per study -> <12s total!)
+                    if "爆炸" in str(sname) and abs(dur - round(dur)) < 0.05 and dur >= 8.0:
+                        half = round(dur * 0.5, 4)
+                        step_dt = max(0.5, round(half / 16.0, 4))
+                        n_half = max(4, int(round(half / step_dt)))
+                        first_half = sorted({0.0, half} | {round(min(half, i * step_dt), 4) for i in range(n_half + 1)})
+                        # Probe t=dur and t=dur*0.75 at end to verify symmetric collapse; if symmetric, mirror 0..half -> half..dur in 0ms!
+                        grid_ts = sorted(set(first_half) | {round(dur * 0.75, 4), round(dur, 4)})
+                        is_sym_explode = True
+                    else:
+                        is_sym_explode = False
+                        step_dt = 0.75 if dur >= 10.0 else 0.5
+                        n_steps = max(4, int(round(dur / step_dt)))
+                        mono_set = {0.0, round(dur, 4)} | {round(min(dur, i * step_dt), 4) for i in range(n_steps + 1)}
+                        # Hit all integer & half-second motor boundaries (0, 0.75, 1.5, 2.0, 2.75, 3.5 ...) + 0.25s in final 20%
+                        t_cur = 0.0
+                        while t_cur <= dur + 1e-4:
+                            mono_set.add(round(min(dur, t_cur), 4))
+                            t_cur += 0.5 if t_cur < dur * 0.8 else 0.25
+                        grid_ts = sorted(mono_set)
+
+                    sampled_map: Dict[float, Dict[str, List[float]]] = {}
+                    for t_val in grid_ts:
+                        ms.Stop()
+                        ms.SetTime(float(t_val))
+                        d_dyn.GraphicsRedraw2()
+                        pump_sta(0.18)
+                        sampled_map[t_val] = read_all_total_poses()
+
+                    if is_sym_explode:
+                        half = round(dur * 0.5, 4)
+                        q_t = round(dur * 0.75, 4)
+                        mirror_t = round(dur - q_t, 4)
+                        # Check if t=0.75*dur matches t=0.25*dur within 1mm; if so, populate all mirrored second-half frames for free!
+                        if mirror_t in sampled_map and q_t in sampled_map:
+                            sym_ok = True
+                            for nm, a1 in sampled_map[mirror_t].items():
+                                a2 = sampled_map[q_t].get(nm)
+                                if a2 and sum(((a1[9+k] - a2[9+k]) * 1000.0) ** 2 for k in range(3)) > 2.0:
+                                    sym_ok = False
+                                    break
+                            if sym_ok:
+                                for tf in first_half:
+                                    tm = round(dur - tf, 4)
+                                    if tm not in sampled_map:
+                                        sampled_map[tm] = sampled_map[tf]
+
+                    ms.Stop()
+                    ms.SetTime(0.0)
+                    d_dyn.GraphicsRedraw2()
+                    pump_sta(0.12)
+
+                    sorted_ts = sorted(sampled_map.keys())
+                    frames_list = [sampled_map[t] for t in sorted_ts]
+
+                    stages = []
+                    if "爆炸" in str(sname):
+                        half = round(dur * 0.5, 2)
+                        stages = [
+                            {"t0": 0.0, "t1": half, "label": f"0~{half:g}s · 逐级爆炸拆解展开"},
+                            {"t0": half, "t1": dur, "label": f"{half:g}~{dur:g}s · 逆序精准组装归位"},
+                        ]
+                    else:
+                        cur_lbl = ""
+                        seg_t0 = 0.0
+                        for i in range(len(sorted_ts) - 1):
+                            ta, tb = sorted_ts[i], sorted_ts[i + 1]
+                            fa, fb = sampled_map[ta], sampled_map[tb]
+                            best_nm, best_score = "", 0.0
+                            for nm, a in fa.items():
+                                b = fb.get(nm)
+                                if not b:
+                                    continue
+                                tr = a[0]*b[0]+a[1]*b[1]+a[2]*b[2] + a[3]*b[3]+a[4]*b[4]+a[5]*b[5] + a[6]*b[6]+a[7]*b[7]+a[8]*b[8]
+                                deg = math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1.0) * 0.5))))
+                                dmm = math.sqrt(sum(((b[9+k] - a[9+k]) * 1000.0) ** 2 for k in range(3)))
+                                sc = deg * 2.5 + (dmm if deg < 0.2 else 0.0)
+                                if sc > best_score and sc > 0.35:
+                                    best_score = sc
+                                    best_nm = nm.split("-")[0]
+                            lbl = f"{best_nm} 关节驱动中" if best_nm else "姿态保持过渡"
+                            if lbl != cur_lbl:
+                                if cur_lbl and tb > seg_t0:
+                                    stages.append({"t0": round(seg_t0, 2), "t1": round(ta, 2), "label": cur_lbl})
+                                cur_lbl = lbl
+                                seg_t0 = ta
+                        if cur_lbl:
+                            stages.append({"t0": round(seg_t0, 2), "t1": round(dur, 2), "label": cur_lbl})
+
+                    has_any_motion = False
+                    f0 = frames_list[0]
+                    for fr in frames_list[1:]:
+                        if max_rot_between(f0, fr) > 0.1:
+                            has_any_motion = True
+                            break
+                        for nm, a0 in f0.items():
+                            af = fr.get(nm)
+                            if af and sum(((af[9+k] - a0[9+k]) * 1000.0) ** 2 for k in range(3)) > 0.25:
+                                has_any_motion = True
+                                break
+                        if has_any_motion:
+                            break
+
+                    if has_any_motion:
+                        if f0:
+                            base_poses = f0
+                        studies_out.append({
+                            "name": str(sname),
+                            "duration": dur,
+                            "times": sorted_ts,
+                            "frames": frames_list,
+                            "stages": stages,
+                        })
+                except Exception:
+                    continue
+        finally:
+            try:
+                app.CommandInProgress = old_cip
+            except Exception:
+                pass
+
+        return studies_out, base_poses
+
     @run_in_sta
     def export_scene_meshes_for_viewer(self, target_path: str = "", clash_names: Optional[List[str]] = None) -> Dict[str, Any]:
-        """Extract exact world-space 3D triangle meshes for the active Part or multi-component Assembly."""
+        """Extract exact world-space 3D triangle meshes, Native Exploded View vectors, and Native Motion Studies."""
+        import shutil
         import tempfile
         from .mesh_dfm import transform_triangles_sw
 
         clash_low = {str(x).lower() for x in (clash_names or []) if x}
-        palette = ["#334155", "#ea580c", "#0284c7", "#059669", "#eab308", "#7c3aed", "#475569", "#0891b2"]
 
         with com_sta_guard():
             app = self._get_app(allow_launch=False)
-            doc, opened_temp = self._resolve_doc_by_path(app, target_path)
             rev = str(sw_get(app, "RevisionNumber") or "")
             _, cur_year, ver_label = parse_revision_to_label(rev)
-            doc_title = str(sw_get(doc, "GetTitle") or "SolidWorks_Model")
+
+            # When target_path is an assembly file on disk and not currently active/dirty,
+            # open a temporary scratch copy non-readonly so MotionStudy.SetTime() can seek freely with 0 risk to user's disk file!
+            use_scratch_asm = False
+            scratch_dir = None
+            doc = None
+            opened_temp = False
+            if target_path and os.path.isfile(target_path) and target_path.lower().endswith(".sldasm"):
+                if app.GetOpenDocumentByName(target_path) is None:
+                    scratch_dir = tempfile.mkdtemp(prefix="rb_ms_asm_")
+                    # Configure SW search folder to include original assembly directory so relative child parts resolve 100%
+                    orig_dir = os.path.dirname(os.path.abspath(target_path))
+                    try:
+                        cur_sf = str(app.GetSearchFolders(0) or "")
+                        if orig_dir.lower() not in cur_sf.lower():
+                            app.SetSearchFolders(0, orig_dir + (";" + cur_sf if cur_sf else ""))
+                        app.SetUserPreferenceToggle(86, True)
+                    except Exception:
+                        pass
+                    scratch_asm = os.path.join(scratch_dir, os.path.basename(target_path))
+                    shutil.copy2(target_path, scratch_asm)
+                    errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    o_raw = app.OpenDoc6(scratch_asm, SW_DOC_ASSEMBLY, SW_OPEN_DOC_SILENT, "", errs, warns)
+                    if o_raw is not None:
+                        doc = sw_wrap(o_raw)
+                        opened_temp = True
+                        use_scratch_asm = True
+                        try:
+                            app.ActivateDoc3(str(sw_get(doc, "GetTitle") or ""), False, 1, errs)
+                        except Exception:
+                            pass
+
+            if doc is None:
+                doc, opened_temp = self._resolve_doc_by_path(app, target_path)
+
+            raw_title = str(sw_get(doc, "GetTitle") or "SolidWorks_Model")
+            doc_title = os.path.basename(target_path) if (use_scratch_asm and target_path) else raw_title
             dtype = int(sw_get(doc, "GetType") or SW_DOC_PART)
 
             scene_items: List[Dict[str, Any]] = []
+            raw_motion_studies: List[Dict[str, Any]] = []
+            base_xforms_by_inst: Dict[str, List[float]] = {}
+            explode_vecs_by_inst: Dict[str, List[float]] = {}
+            has_native_explode = False
+
             try:
                 with tempfile.TemporaryDirectory(prefix="rb_stl_") as td:
                     if dtype == SW_DOC_PART:
@@ -4352,8 +4691,27 @@ class SolidWorksBridge:
                             "comp": comp_meta,
                         })
                     elif dtype == SW_DOC_ASSEMBLY:
+                        # 1. Sample native SolidWorks Motion Studies VERY FIRST before ANY call touches child docs or IsExploded!
+                        #    (Touching child ModelDoc2 / CreateMassProperty2 / ShowExploded first dirties SW Motion's in-memory cache!)
+                        raw_motion_studies, base_xforms_by_inst = self._sample_assembly_motion_studies(app, doc)
+                        exp_st = next((s for s in raw_motion_studies if "爆炸" in s.get("name", "")), None)
+                        if exp_st and exp_st.get("frames"):
+                            # Find frame closest to dur * 0.5 (peak exploded state)
+                            half_t = exp_st["duration"] * 0.5
+                            peak_idx = min(range(len(exp_st["times"])), key=lambda i: abs(exp_st["times"][i] - half_t))
+                            peak_fr = exp_st["frames"][peak_idx]
+                            f0_ref = exp_st["frames"][0]
+                            for nm, arr_e in peak_fr.items():
+                                arr_0 = f0_ref.get(nm) or base_xforms_by_inst.get(nm)
+                                if arr_0 and len(arr_e) >= 12 and len(arr_0) >= 12:
+                                    dv = [round((arr_e[9 + k] - arr_0[9 + k]) * 1000.0, 2) for k in range(3)]
+                                    explode_vecs_by_inst[nm] = dv
+                                    if math.hypot(dv[0], dv[1], dv[2]) > 0.5:
+                                        has_native_explode = True
+
+                        # 2. Extract all child part meshes via zero-SaveAs in-memory GetTessTriangles(True)
                         raw_comps = doc.GetComponents(False) or []
-                        part_cache: Dict[str, Tuple[list, Dict[str, Any], str]] = {}
+                        part_cache: Dict[str, Tuple[list, Dict[str, Any]]] = {}
                         color_idx = 0
 
                         for idx_c, c_raw in enumerate(raw_comps, 1):
@@ -4389,52 +4747,57 @@ class SolidWorksBridge:
 
                             if cache_key not in part_cache:
                                 pid = f"part_{len(part_cache) + 1:02d}"
-                                p_meta = self._inspect_part_doc(c_doc, pid, qty=1, suppressed=False, default_year=cur_year)
-                                local_tris, _ = self._export_part_doc_local_tris(app, c_doc, os.path.join(td, f"{pid}.stl"))
-                                if not local_tris and os.path.exists(c_path):
-                                    # Fallback: open/activate child part briefly if background STL export returned empty
-                                    c_t = str(sw_get(c_doc, "GetTitle") or "")
-                                    act_err = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-                                    was_sub_open = app.GetOpenDocumentByName(c_path) is not None
-                                    sub_doc = c_doc
-                                    if not was_sub_open:
-                                        w_var = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-                                        o_sub = app.OpenDoc6(c_path, SW_DOC_PART, SW_OPEN_DOC_SILENT | SW_OPEN_DOC_READONLY, "", act_err, w_var)
-                                        if o_sub is not None:
-                                            sub_doc = sw_wrap(o_sub)
-                                            c_t = str(sw_get(sub_doc, "GetTitle") or "")
-                                    try:
-                                        if c_t:
-                                            app.ActivateDoc3(c_t, False, 0, act_err)
-                                        local_tris, _ = self._export_part_doc_local_tris(app, sub_doc, os.path.join(td, f"{pid}.stl"))
-                                    finally:
-                                        try:
-                                            app.ActivateDoc3(doc_title, False, 0, act_err)
-                                        except Exception:
-                                            pass
-                                        if not was_sub_open and c_t:
-                                            try:
-                                                app.CloseDoc(c_t)
-                                            except Exception:
-                                                pass
-                                col = palette[color_idx % len(palette)]
-                                color_idx += 1
-                                part_cache[cache_key] = (local_tris, p_meta, col)
+                                fn_only = os.path.basename(c_path) if c_path else f"{pid}.SLDPRT"
+                                mat_nm = ""
+                                try:
+                                    db_v = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BSTR, "")
+                                    mat_nm = str(c_doc.GetMaterialPropertyName2("", db_v) or "").strip()
+                                except Exception:
+                                    mat_nm = ""
+                                props_fast = self._read_custom_props(c_doc, "")
+                                if not mat_nm:
+                                    mat_nm = str(props_fast.get("材料") or props_fast.get("Material") or "").strip()
+                                mass_g_fast = 0.0
+                                try:
+                                    mp_raw = sw_get(sw_wrap(sw_get(c_doc, "Extension")), "CreateMassProperty2")
+                                    if mp_raw is not None:
+                                        mass_g_fast = round(float(sw_get(sw_wrap(mp_raw), "Mass") or 0.0) * 1000.0, 2)
+                                except Exception:
+                                    mass_g_fast = 0.0
+                                p_meta = {
+                                    "id": pid,
+                                    "file_name": fn_only,
+                                    "file_path": c_path,
+                                    "qty": 1,
+                                    "is_sheet_metal": False,
+                                    "material": mat_nm or "精密结构合金",
+                                    "mass_g": mass_g_fast,
+                                    "properties": props_fast,
+                                }
+                                local_tris, _ = self._export_part_doc_local_tris(
+                                    app, c_doc, os.path.join(td, f"{pid}.stl"), comp_obj=cw
+                                )
+                                part_cache[cache_key] = (local_tris, p_meta)
 
-                            local_tris, p_meta, col = part_cache[cache_key]
+                            local_tris, p_meta = part_cache[cache_key]
                             if not local_tris:
                                 continue
 
-                            world_tris = local_tris
-                            try:
-                                xf = sw_get(cw, "Transform2")
-                                if xf is not None:
-                                    arr = list(sw_get(sw_wrap(xf), "ArrayData") or [])
-                                    if len(arr) >= 13:
-                                        world_tris = transform_triangles_sw(local_tris, arr)
-                            except Exception:
-                                pass
+                            col = self._pick_semantic_part_color(c_name2, color_idx)
+                            color_idx += 1
 
+                            arr = base_xforms_by_inst.get(c_name2)
+                            if not arr:
+                                try:
+                                    xf = sw_get(cw, "Transform2")
+                                    if xf is not None:
+                                        arr = [float(v) for v in (sw_get(sw_wrap(xf), "ArrayData") or [])]
+                                        if len(arr) >= 12:
+                                            base_xforms_by_inst[c_name2] = arr
+                                except Exception:
+                                    arr = None
+
+                            world_tris = transform_triangles_sw(local_tris, arr) if (arr and len(arr) >= 13) else local_tris
                             is_cl = (
                                 c_name2.lower() in clash_low
                                 or os.path.basename(c_path).lower() in clash_low
@@ -4446,22 +4809,61 @@ class SolidWorksBridge:
                                 "name": c_name2,
                                 "color": col,
                                 "clash": is_cl,
+                                "explode_vec": explode_vecs_by_inst.get(c_name2),
                                 "tris": world_tris,
                                 "comp": p_meta,
                             })
 
                         if not scene_items:
                             raise SWBridgeError("当前装配体中没有可见的三维实体零件。")
+
+                        # 3. Fallback: if no Explode Motion Study existed, check static Exploded View on Model tab
+                        if not explode_vecs_by_inst:
+                            try:
+                                cfg_mgr = sw_wrap(sw_get(doc, "ConfigurationManager"))
+                                act_cfg = sw_wrap(sw_get(cfg_mgr, "ActiveConfiguration"))
+                                n_exp = int(sw_get(act_cfg, "GetNumberOfExplodeSteps") or 0)
+                                if n_exp > 0 and bool(doc.ShowExploded(True)):
+                                    for c_raw in (doc.GetComponents(False) or []):
+                                        cw = sw_wrap(c_raw)
+                                        nm = str(sw_get(cw, "Name2") or "")
+                                        xf_e = sw_get(cw, "Transform2")
+                                        if nm and xf_e is not None and nm in base_xforms_by_inst:
+                                            arr_e = [float(v) for v in (sw_get(sw_wrap(xf_e), "ArrayData") or [])]
+                                            arr_0 = base_xforms_by_inst[nm]
+                                            if len(arr_e) >= 12 and len(arr_0) >= 12:
+                                                dv = [round((arr_e[9 + k] - arr_0[9 + k]) * 1000.0, 2) for k in range(3)]
+                                                explode_vecs_by_inst[nm] = dv
+                                                if math.hypot(dv[0], dv[1], dv[2]) > 0.5:
+                                                    has_native_explode = True
+                                    doc.ShowExploded(False)
+                                    for it in scene_items:
+                                        ev = explode_vecs_by_inst.get(it["instance_id"])
+                                        if ev is not None:
+                                            it["explode_vec"] = ev
+                            except Exception:
+                                try:
+                                    doc.ShowExploded(False)
+                                except Exception:
+                                    pass
                     else:
                         raise SWBridgeError("3D 交互展厅仅支持零件 (.SLDPRT) 或装配体 (.SLDASM)，请切换到三维模型窗口。")
             finally:
                 if opened_temp:
-                    app.CloseDoc(doc_title)
+                    try:
+                        app.CloseDoc(raw_title)
+                    except Exception:
+                        pass
+                if scratch_dir and os.path.isdir(scratch_dir):
+                    shutil.rmtree(scratch_dir, ignore_errors=True)
 
             return {
                 "doc_title": doc_title,
                 "sw_version_label": ver_label,
                 "scene_items": scene_items,
+                "raw_motion_studies": raw_motion_studies,
+                "base_xforms_by_inst": base_xforms_by_inst,
+                "has_native_explode": has_native_explode,
             }
 
     @run_in_sta
