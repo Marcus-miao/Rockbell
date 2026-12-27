@@ -252,6 +252,9 @@ body {
   max-width: 1440px;
   width: 100%;
 }
+.telemetry-strip.compact-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
 @media (max-width: 1120px) {
   .telemetry-strip { grid-template-columns: repeat(2, 1fr); }
 }
@@ -988,8 +991,158 @@ footer.studio-footer {
   font-weight: 600;
   display: none;
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
-  z-index: 999;
+  z-index: 1200;
   max-width: 440px;
+}
+
+/* ==================== MODULE INSTALLER & STORE MODAL ==================== */
+.side-mod-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px dashed var(--orange-border);
+  background: var(--orange-soft);
+  color: var(--orange-hover);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.side-mod-btn:hover {
+  background: #FFEDD5;
+  border-style: solid;
+  border-color: var(--orange);
+}
+.mod-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(3px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 1100;
+}
+.mod-modal-backdrop.open {
+  display: flex;
+}
+.mod-modal-dialog {
+  background: var(--bg-surface);
+  border-radius: 16px;
+  border: 1px solid var(--border-light);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.32);
+  width: 100%;
+  max-width: 960px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.mod-modal-hdr {
+  padding: 18px 24px 14px;
+  background: var(--graphite);
+  color: #FFFFFF;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+.mod-modal-body {
+  padding: 18px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.mod-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+@media (max-width: 860px) {
+  .mod-preset-grid { grid-template-columns: repeat(2, 1fr); }
+}
+.mod-preset-card {
+  border: 1.5px solid var(--border-light);
+  border-radius: 11px;
+  padding: 11px 13px;
+  background: var(--bg-subtle);
+  cursor: pointer;
+  transition: all 0.14s;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mod-preset-card:hover {
+  border-color: var(--orange-border);
+  background: #FFFFFF;
+}
+.mod-preset-card.active {
+  border-color: var(--orange);
+  background: var(--orange-soft);
+  box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.14);
+}
+.mod-group-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+  letter-spacing: 0.03em;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mod-item-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .mod-item-grid { grid-template-columns: 1fr; }
+}
+.mod-item-card {
+  border: 1.5px solid var(--border-light);
+  border-radius: 10px;
+  padding: 10px 13px;
+  background: #FFFFFF;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  transition: all 0.13s;
+}
+.mod-item-card:hover {
+  border-color: #CBD5E1;
+}
+.mod-item-card.checked {
+  border-color: var(--emerald);
+  background: #F0FDF4;
+}
+.mod-item-card.flash-highlight {
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.45);
+  border-color: var(--orange);
+}
+.mod-item-card input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  margin-top: 2px;
+  accent-color: var(--emerald);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.mod-modal-ftr {
+  padding: 13px 24px;
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-subtle);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 </style>
 </head>
@@ -1029,8 +1182,8 @@ footer.studio-footer {
       </div>
     </div>
 
-    <div class="nav-group-lbl">01 / 新手建模与急救室</div>
-    <nav class="nav-list">
+    <div id="navGrpLbl1" class="nav-group-lbl">01 / 新手建模与急救室</div>
+    <nav id="navGrpList1" class="nav-list">
       <button id="navRecipe" class="nav-btn active" onclick="switchTab('recipe')">
         <span>🧭 建模步骤向导</span>
         <span class="nav-badge">AI免算</span>
@@ -1049,8 +1202,8 @@ footer.studio-footer {
       </button>
     </nav>
 
-    <div class="nav-group-lbl">02 / 体检、BOM 与发厂交付</div>
-    <nav class="nav-list">
+    <div id="navGrpLbl2" class="nav-group-lbl">02 / 体检、BOM 与发厂交付</div>
+    <nav id="navGrpList2" class="nav-list">
       <button id="navAudit" class="nav-btn" onclick="switchTab('audit')">
         <span>🩺 扣分体检 & 作业包</span>
         <span id="badgeAuditCnt" class="nav-badge alert">0</span>
@@ -1065,8 +1218,8 @@ footer.studio-footer {
       </button>
     </nav>
 
-    <div class="nav-group-lbl">03 / 3D 展厅、装配与守护</div>
-    <nav class="nav-list">
+    <div id="navGrpLbl3" class="nav-group-lbl">03 / 3D 展厅、装配与守护</div>
+    <nav id="navGrpList3" class="nav-list">
       <button id="navViewer3d" class="nav-btn" onclick="switchTab('viewer3d')">
         <span>🌐 3D 展厅 & 几何热力</span>
         <span class="nav-badge">WebGL</span>
@@ -1081,7 +1234,7 @@ footer.studio-footer {
       </button>
     </nav>
 
-    <div id="sideRamCard" style="margin:10px 14px 4px;padding:9px 11px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border-light);font-size:11.5px;">
+    <div id="sideRamCard" style="display:none;margin:10px 14px 4px;padding:9px 11px;border-radius:9px;background:var(--bg-subtle);border:1px solid var(--border-light);font-size:11.5px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
         <strong id="sideRamBadge" style="color:var(--ink-primary);">🟢 内存监测中</strong>
         <button class="mini" style="padding:2px 7px;font-size:10.5px;" onclick="releaseInactiveDocs()" title="关闭除当前窗口外的后台未改动文档释放内存">🧹 释压</button>
@@ -1092,9 +1245,17 @@ footer.studio-footer {
       </div>
     </div>
 
+    <div style="margin:8px 14px 4px;">
+      <button id="sideModuleBtn" class="side-mod-btn" onclick="openModuleStoreModal()" title="自由勾选或卸载功能模块，未选模块不加载内存、界面自动精简">
+        <span>🧩 模块管理 / 增删</span>
+        <span id="sideModCountBadge" class="nav-badge" style="background:#FFFFFF;color:var(--orange-hover);">10/10</span>
+      </button>
+      <div id="sideModPresetText" style="font-size:11px;color:var(--ink-muted);padding:4px 3px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">套餐：✨ 全功能旗舰版</div>
+    </div>
+
     <div class="sidebar-foot">
       <div>兼容 <b>SolidWorks 2018 – 2026+</b></div>
-      <div style="margin-top:3px;">零官方 DLL 依赖 · 本地安全运行</div>
+      <div style="margin-top:3px;">按需懒加载 · 零官方 DLL 依赖</div>
     </div>
   </aside>
 
@@ -1108,6 +1269,7 @@ footer.studio-footer {
         <div id="docPath" class="doc-path"></div>
       </div>
       <div class="top-actions">
+        <button class="mini" onclick="openModuleStoreModal()" title="按需自选安装或精简功能模块（SW 右侧边栏同步精简）">🧩 模块自选 (<span id="topModCount">10/10</span>)</button>
         <button id="btnResetDemo" class="mini" style="display:none;" onclick="switchToDemo(true)">↺ 重置离线示例</button>
         <button id="btnCreatePractice" class="mini btn-soft" style="display:none;" onclick="createSamplePart()">✨ 在 SW 中生成练习零件</button>
         <button class="mini btn-dark" onclick="refreshAll()">↻ 刷新当前模型</button>
@@ -1115,8 +1277,8 @@ footer.studio-footer {
     </header>
 
     <!-- 4 INSTRUMENT TELEMETRY CARDS -->
-    <section class="telemetry-strip">
-      <div class="t-card clickable" onclick="switchTab('audit')" title="点击查看详细扣分项与人话修复步骤">
+    <section id="telemetryStrip" class="telemetry-strip">
+      <div id="kpiCardScore" class="t-card clickable" onclick="onKpiClick('audit')" title="点击查看详细扣分项与人话修复步骤">
         <div class="ring-wrap">
           <svg width="54" height="54" viewBox="0 0 54 54">
             <circle cx="27" cy="27" r="22" stroke="#E2E8F0" stroke-width="5" fill="none"/>
@@ -1131,7 +1293,7 @@ footer.studio-footer {
         </div>
       </div>
 
-      <div class="t-card clickable" onclick="switchTab('bom')">
+      <div id="kpiCardCount" class="t-card clickable" onclick="onKpiClick('bom')">
         <div>
           <div class="t-lbl">零件种类 / 总装配实例</div>
           <div id="kpiCount" class="t-val">--</div>
@@ -1139,7 +1301,7 @@ footer.studio-footer {
         </div>
       </div>
 
-      <div class="t-card clickable" onclick="switchTab('poster')">
+      <div id="kpiCardMass" class="t-card clickable" onclick="onKpiClick('poster')">
         <div>
           <div class="t-lbl">整机理论总质量</div>
           <div id="kpiMass" class="t-val">--</div>
@@ -1147,7 +1309,7 @@ footer.studio-footer {
         </div>
       </div>
 
-      <div class="t-card clickable" onclick="switchTab('audit')">
+      <div id="kpiCardIssues" class="t-card clickable" onclick="onKpiClick('audit')">
         <div>
           <div class="t-lbl">检出待处理问题</div>
           <div id="kpiIssues" class="t-val">--</div>
@@ -1810,6 +1972,48 @@ footer.studio-footer {
 
 <div id="toast"></div>
 
+<!-- COMPONENT INSTALLER & MODULE STORE MODAL -->
+<div id="moduleStoreModal" class="mod-modal-backdrop" onclick="if(event.target===this) closeModuleStoreModal()">
+  <div class="mod-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modModalTitle">
+    <div class="mod-modal-hdr">
+      <div>
+        <div style="font-family:var(--mono);font-size:11px;color:var(--orange-bright);font-weight:800;letter-spacing:0.06em;">ROCKBELL MODULAR INSTALLER // 按需装载 · 零冗余内存</div>
+        <div id="modModalTitle" style="font-size:18px;font-weight:800;margin-top:3px;">🧩 选择你要安装与启用的功能模块</div>
+        <div id="modModalSub" style="font-size:12.5px;color:#CBD5E1;margin-top:4px;">可一键套用推荐套餐，也可单独勾选任意功能；未勾选模块不加载进内存，网页与 SolidWorks 右侧小栏同步精简，随时可增删。</div>
+      </div>
+      <button class="mini" style="background:#1F2937;color:#E2E8F0;border-color:#374151;" onclick="closeModuleStoreModal()">✕ 关闭</button>
+    </div>
+
+    <div class="mod-modal-body">
+      <div>
+        <div class="mod-group-title">
+          <span>⚡ 第 1 步：一键套用场景套餐（点选后仍可在下方自由增减单项）</span>
+        </div>
+        <div id="modPresetGrid" class="mod-preset-grid"></div>
+      </div>
+
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div class="mod-group-title" style="margin-bottom:0;">🛠️ 第 2 步：10 项独立功能自由勾选拼装</div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="mini" onclick="toggleAllModalModules(true)">全选 10 项</button>
+            <button type="button" class="mini" onclick="selectModalPreset('starter')">仅勾新手 4 项</button>
+          </div>
+        </div>
+        <div id="modCatalogContainer" style="display:flex;flex-direction:column;gap:14px;"></div>
+      </div>
+    </div>
+
+    <div class="mod-modal-ftr">
+      <div id="modModalCounter" style="font-size:12.5px;font-weight:700;color:var(--ink-secondary);">已勾选 10 / 10 项功能</div>
+      <div style="display:flex;gap:9px;align-items:center;">
+        <button type="button" onclick="closeModuleStoreModal()">暂不修改</button>
+        <button type="button" class="btn-orange" onclick="saveModuleStoreSelection()">✅ 确认安装并立即生效</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
 let curMode = 'demo';
 let curReport = null;
@@ -1851,37 +2055,302 @@ const TAB_MAP = {
   guard:     ['navGuardBatch', 'paneGuardBatch'],
 };
 
+const NAV_GROUPS = [
+  ['navGrpLbl1', 'navGrpList1', ['recipe', 'finder', 'tree', 'poster']],
+  ['navGrpLbl2', 'navGrpList2', ['audit', 'bom', 'export']],
+  ['navGrpLbl3', 'navGrpList3', ['viewer3d', 'asmdoctor', 'guard']],
+];
+
+let moduleConfig = null;
+let enabledModuleSet = new Set(Object.keys(TAB_MAP));
+let coachInitialized = false;
+let ramPollTimer = null;
+let modalDraftSet = new Set();
+
+function isModEnabled(modId) {
+  return enabledModuleSet.has(modId);
+}
+
+function getFirstEnabledTab() {
+  for (const k of Object.keys(TAB_MAP)) {
+    if (enabledModuleSet.has(k)) return k;
+  }
+  return 'recipe';
+}
+
+function onKpiClick(targetMod) {
+  if (isModEnabled(targetMod)) {
+    switchTab(targetMod);
+  }
+}
+
+async function ensureCoachLoaded() {
+  if (coachInitialized || (!isModEnabled('recipe') && !isModEnabled('finder'))) return;
+  const coach = await fetch('/api/coach_init').then(r => r.json()).catch(() => ({ ok: false }));
+  if (coach.ok) {
+    coachData = coach;
+    coachInitialized = true;
+    const badgeEl = document.getElementById('badgeFeatCnt');
+    if (badgeEl) badgeEl.textContent = (coach.features || []).length;
+    initCoachPanels(coach);
+  }
+}
+
+function syncRamPolling() {
+  const ramCard = document.getElementById('sideRamCard');
+  if (isModEnabled('guard')) {
+    if (ramCard) ramCard.style.display = 'block';
+    fetch('/api/ram_status').then(r => r.json()).then(d => { if (d.ok) updateRamWidgets(d.ram); }).catch(()=>{});
+    if (!ramPollTimer) {
+      ramPollTimer = setInterval(() => {
+        if (!isModEnabled('guard')) return;
+        fetch('/api/ram_status').then(r => r.json()).then(d => { if (d.ok) updateRamWidgets(d.ram); }).catch(()=>{});
+      }, 12000);
+    }
+  } else {
+    if (ramCard) ramCard.style.display = 'none';
+    if (ramPollTimer) {
+      clearInterval(ramPollTimer);
+      ramPollTimer = null;
+    }
+  }
+}
+
+function applyModuleLayout(modData) {
+  if (!modData || !Array.isArray(modData.enabled_modules)) return;
+  moduleConfig = modData;
+  enabledModuleSet = new Set(modData.enabled_modules);
+
+  // 1. Toggle individual nav buttons & panes
+  let activeStillValid = false;
+  let currentActiveTab = '';
+  for (const [k, [bId, pId]] of Object.entries(TAB_MAP)) {
+    const en = enabledModuleSet.has(k);
+    const bEl = document.getElementById(bId);
+    const pEl = document.getElementById(pId);
+    if (bEl) {
+      bEl.style.display = en ? '' : 'none';
+      if (bEl.classList.contains('active')) {
+        currentActiveTab = k;
+        if (en) activeStillValid = true;
+      }
+    }
+    if (pEl && !en) {
+      pEl.classList.remove('active');
+    }
+  }
+
+  // 2. Hide empty sidebar section headers & lists
+  for (const [lblId, listId, members] of NAV_GROUPS) {
+    const anyOn = members.some(m => enabledModuleSet.has(m));
+    const lblEl = document.getElementById(lblId);
+    const listEl = document.getElementById(listId);
+    if (lblEl) lblEl.style.display = anyOn ? '' : 'none';
+    if (listEl) listEl.style.display = anyOn ? '' : 'none';
+  }
+
+  // 3. Adapt Top Telemetry KPI strip cleanly
+  const auditOn = enabledModuleSet.has('audit');
+  const bomOn = enabledModuleSet.has('bom');
+  const posterOn = enabledModuleSet.has('poster');
+  const stripEl = document.getElementById('telemetryStrip');
+  const cScore = document.getElementById('kpiCardScore');
+  const cIssues = document.getElementById('kpiCardIssues');
+  const cCount = document.getElementById('kpiCardCount');
+  const cMass = document.getElementById('kpiCardMass');
+  if (cScore) cScore.style.display = auditOn ? '' : 'none';
+  if (cIssues) cIssues.style.display = auditOn ? '' : 'none';
+  if (stripEl) stripEl.classList.toggle('compact-2', !auditOn);
+  if (cCount) cCount.classList.toggle('clickable', bomOn);
+  if (cMass) cMass.classList.toggle('clickable', posterOn);
+
+  // 4. Update sidebar & topbar module badges
+  const cntStr = `${modData.enabled_count}/${modData.total_count}`;
+  const bSide = document.getElementById('sideModCountBadge');
+  const bTop = document.getElementById('topModCount');
+  const pTxt = document.getElementById('sideModPresetText');
+  if (bSide) bSide.textContent = cntStr;
+  if (bTop) bTop.textContent = cntStr;
+  if (pTxt) pTxt.textContent = `当前：${modData.active_preset_label || '自定义组合'}`;
+
+  // 5. Sync RAM monitor visibility & timer
+  syncRamPolling();
+
+  // 6. If current tab was disabled, switch immediately to first enabled tab
+  if (!activeStillValid) {
+    switchTab(getFirstEnabledTab());
+  }
+}
+
+function openModuleStoreModal(highlightId='', isFirstRun=false) {
+  if (!moduleConfig) return;
+  modalDraftSet = new Set(isFirstRun ? ['recipe', 'finder', 'tree', 'audit'] : (moduleConfig.enabled_modules || []));
+  const titleEl = document.getElementById('modModalTitle');
+  const subEl = document.getElementById('modModalSub');
+  if (isFirstRun) {
+    titleEl.textContent = '👋 欢迎使用 Rockbell Studio · 请选择你要安装的功能';
+    subEl.textContent = '已为您默认预选最清爽的「🎓 新手学习轻量版（4项）」。您可一键切换其他套餐或自由勾选任意单功能，未选功能不占内存，以后随时可在左下角增删！';
+  } else {
+    titleEl.textContent = '🧩 功能模块管理 · 自由增删组件';
+    subEl.textContent = '勾选需要启用的功能，取消勾选的功能将从网页与 SolidWorks 右侧小栏同步隐藏并释放后端模块占用。';
+  }
+  renderModuleModalContents(highlightId);
+  document.getElementById('moduleStoreModal').classList.add('open');
+}
+
+function closeModuleStoreModal() {
+  document.getElementById('moduleStoreModal').classList.remove('open');
+}
+
+function detectDraftPresetId() {
+  if (!moduleConfig) return 'custom';
+  for (const p of (moduleConfig.presets || [])) {
+    const pm = p.modules || [];
+    if (pm.length === modalDraftSet.size && pm.every(m => modalDraftSet.has(m))) {
+      return p.id;
+    }
+  }
+  return 'custom';
+}
+
+function selectModalPreset(presetId) {
+  if (!moduleConfig) return;
+  const p = (moduleConfig.presets || []).find(x => x.id === presetId);
+  if (!p) return;
+  modalDraftSet = new Set(p.modules || []);
+  renderModuleModalContents('');
+}
+
+function toggleAllModalModules(selectAll) {
+  if (!moduleConfig) return;
+  if (selectAll) {
+    modalDraftSet = new Set((moduleConfig.catalog || []).map(m => m.id));
+  } else {
+    modalDraftSet = new Set(['recipe']);
+  }
+  renderModuleModalContents('');
+}
+
+function onToggleModalModule(modId, checked) {
+  if (checked) modalDraftSet.add(modId);
+  else modalDraftSet.delete(modId);
+  renderModuleModalContents('');
+}
+
+function renderModuleModalContents(highlightId='') {
+  if (!moduleConfig) return;
+  const matchedPreset = detectDraftPresetId();
+  const pGrid = document.getElementById('modPresetGrid');
+  pGrid.innerHTML = (moduleConfig.presets || []).map(p => `
+    <div class="mod-preset-card ${p.id === matchedPreset ? 'active' : ''}" onclick="selectModalPreset('${esc(p.id)}')">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+        <strong style="font-size:13px;color:var(--graphite);">${esc(p.label)}</strong>
+      </div>
+      <div><span class="badge ${p.id === matchedPreset ? 'live' : 'slate'}" style="font-size:10.5px;">${esc(p.badge)}</span></div>
+      <div style="font-size:11.5px;color:var(--ink-secondary);line-height:1.45;margin-top:2px;">${esc(p.description)}</div>
+    </div>
+  `).join('');
+
+  const groups = [];
+  const byGrp = {};
+  for (const m of (moduleConfig.catalog || [])) {
+    if (!byGrp[m.group_short]) {
+      byGrp[m.group_short] = [];
+      groups.push(m.group_short);
+    }
+    byGrp[m.group_short].push(m);
+  }
+
+  const catBox = document.getElementById('modCatalogContainer');
+  catBox.innerHTML = groups.map(gName => {
+    const items = byGrp[gName];
+    const onCnt = items.filter(x => modalDraftSet.has(x.id)).length;
+    return `
+      <div>
+        <div class="mod-group-title">
+          <span>${esc(gName)}</span>
+          <span class="badge slate" style="font-size:10.5px;">已选 ${onCnt}/${items.length}</span>
+        </div>
+        <div class="mod-item-grid">
+          ${items.map(m => {
+            const chk = modalDraftSet.has(m.id);
+            const hl = highlightId && highlightId === m.id ? 'flash-highlight' : '';
+            return `
+              <label class="mod-item-card ${chk ? 'checked' : ''} ${hl}">
+                <input type="checkbox" ${chk ? 'checked' : ''} onchange="onToggleModalModule('${esc(m.id)}', this.checked)">
+                <div style="flex:1;min-width:0;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <strong style="font-size:13px;color:var(--graphite);">${esc(m.icon)} ${esc(m.title)}</strong>
+                    <span style="font-family:var(--mono);font-size:10.5px;color:var(--ink-muted);background:var(--bg-subtle);padding:1px 6px;border-radius:5px;flex-shrink:0;">${esc(m.ram_hint)}</span>
+                  </div>
+                  <div style="font-size:11.8px;color:var(--ink-secondary);line-height:1.45;margin-top:4px;">${esc(m.summary)}</div>
+                </div>
+              </label>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const total = (moduleConfig.catalog || []).length || 10;
+  const cntEl = document.getElementById('modModalCounter');
+  const pObj = (moduleConfig.presets || []).find(x => x.id === matchedPreset);
+  cntEl.innerHTML = modalDraftSet.size > 0
+    ? `当前勾选：<b style="color:var(--orange);">${modalDraftSet.size} / ${total}</b> 项功能 · 匹配模式：<b>${esc(pObj ? pObj.label : '🧩 自定义自由组合')}</b>`
+    : `<span style="color:var(--crimson);">⚠️ 请至少勾选 1 个需要使用的功能模块</span>`;
+}
+
+async function saveModuleStoreSelection() {
+  if (!modalDraftSet.size) {
+    return toast('请至少勾选保留 1 个功能模块！', true);
+  }
+  const modules = [...modalDraftSet];
+  const r = await fetch('/api/modules', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ modules, persist: true })
+  }).then(x => x.json());
+  if (!r.ok) return toast(r.error || '保存模块配置失败', true);
+  applyModuleLayout(r);
+  await ensureCoachLoaded();
+  await refreshAll();
+  closeModuleStoreModal();
+  toast(r.message || '功能模块已更新！');
+}
+
 function switchTab(name) {
-  if (!TAB_MAP[name]) name = 'recipe';
+  if (!TAB_MAP[name] || !isModEnabled(name)) name = getFirstEnabledTab();
   for (const [k, [bId, pId]] of Object.entries(TAB_MAP)) {
     const bEl = document.getElementById(bId);
     const pEl = document.getElementById(pId);
     if (bEl) bEl.classList.toggle('active', k === name);
     if (pEl) pEl.classList.toggle('active', k === name);
   }
-  if (name === 'tree') loadFeatureTree();
-  if (name === 'export') refreshExportPreview();
-  if (name === 'viewer3d' && !window._v3dLoadedOnce) generate3dShowroom(true);
-  if (name === 'asmdoctor') loadAssemblyDoctor();
-  if (name === 'guard') refreshRamAndSnapshots();
+  if (name === 'recipe' || name === 'finder') ensureCoachLoaded();
+  if (name === 'tree' && isModEnabled('tree')) loadFeatureTree();
+  if (name === 'export' && isModEnabled('export')) refreshExportPreview();
+  if (name === 'viewer3d' && isModEnabled('viewer3d') && !window._v3dLoadedOnce) generate3dShowroom(true);
+  if (name === 'asmdoctor' && isModEnabled('asmdoctor')) loadAssemblyDoctor();
+  if (name === 'guard' && isModEnabled('guard')) refreshRamAndSnapshots();
 }
 
 async function initApp() {
-  const [st, coach] = await Promise.all([
-    fetch('/api/status').then(r => r.json()),
-    fetch('/api/coach_init').then(r => r.json()),
-  ]);
+  const st = await fetch('/api/status').then(r => r.json());
   allMaterials = st.materials || [];
   if (allMaterials.length) selectedMatId = allMaterials[0].id;
   populateVersionSelector(st.installed, st.preferred_prog_id);
   renderMaterialCards();
 
-  if (coach.ok) {
-    coachData = coach;
-    document.getElementById('badgeFeatCnt').textContent = (coach.features || []).length;
-    initCoachPanels(coach);
+  if (st.modules) {
+    applyModuleLayout(st.modules);
   }
+  await ensureCoachLoaded();
   await refreshAll();
+
+  if (st.modules && !st.modules.configured && !location.search.includes('nowizard=1')) {
+    openModuleStoreModal('', true);
+  }
 }
 
 function populateVersionSelector(inst, preferred) {
@@ -2476,7 +2945,8 @@ async function refreshAll() {
   if (!r.ok) return toast('读取工作区失败：' + r.error, true);
   curMode = r.mode;
   curReport = r.report;
-  if (r.ram) updateRamWidgets(r.ram);
+  if (r.modules) applyModuleLayout(r.modules);
+  if (r.ram && isModEnabled('guard')) updateRamWidgets(r.ram);
 
   const mp = document.getElementById('modePill');
   if (curMode === 'live') {
@@ -2516,12 +2986,12 @@ async function refreshAll() {
   document.getElementById('badgeBomCnt').textContent = s.distinct_parts;
 
   populatePartSelectors();
-  renderIssues();
-  renderPosterAndMaterialPanels();
-  renderBomTable();
-  await loadFeatureTree(true);
-  renderActiveStepTimeline();
-  if (document.getElementById('paneExport').classList.contains('active')) refreshExportPreview();
+  if (isModEnabled('audit')) renderIssues();
+  if (isModEnabled('poster') || isModEnabled('audit')) renderPosterAndMaterialPanels();
+  if (isModEnabled('bom')) renderBomTable();
+  if (isModEnabled('tree') || isModEnabled('recipe')) await loadFeatureTree(true);
+  if (isModEnabled('recipe')) renderActiveStepTimeline();
+  if (isModEnabled('export') && document.getElementById('paneExport').classList.contains('active')) refreshExportPreview();
 }
 
 function populatePartSelectors() {
@@ -2813,6 +3283,11 @@ async function fixUnitMmgs(partId, filePath) {
 }
 
 function jumpToMaterialFor(partId) {
+  if (!isModEnabled('poster')) {
+    toast('「规格海报 & 材质面板」模块当前未启用，勾选后保存即可立即开启！');
+    openModuleStoreModal('poster');
+    return;
+  }
   switchTab('poster');
   const sel = document.getElementById('matPartSelect');
   if (sel) sel.value = partId;
@@ -3156,7 +3631,7 @@ async function loadAssemblyDoctor() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
         <strong style="font-size:12.8px;">${icon} ${esc(m.name)} <span style="font-weight:500;color:var(--ink-muted);">(${esc(m.type_label)})</span></strong>
         <div style="display:flex;gap:5px;">
-          <button class="mini" style="padding:3px 8px;font-size:11.5px;" onclick="locateIssue('', '${esc(m.name)}')">🎯 定位</button>
+          <button class="mini" style="padding:3px 8px;font-size:11.5px;" onclick="locateInSw('', '${esc(m.name)}')">🎯 定位</button>
           <button class="mini ${m.suppressed?'btn-dark':'btn-soft'}" style="padding:3px 8px;font-size:11.5px;" onclick="toggleMateInSw('${esc(m.name)}', ${m.suppressed?'false':'true'})">
             ${m.suppressed ? '▶ 解压还原' : '⏸ 临时压缩测试'}
           </button>
@@ -3174,7 +3649,7 @@ async function loadAssemblyDoctor() {
         <strong style="font-size:12.8px;">🎈 ${esc(f.comp_name)}</strong>
         <div style="font-size:11.8px;color:var(--ink-muted);">${esc(f.reason)}</div>
       </div>
-      <button class="mini" onclick="locateIssue('${esc(f.file_path)}','')">🎯 定位</button>
+      <button class="mini" onclick="locateInSw('${esc(f.file_path)}','')">🎯 定位</button>
     </div>
   `).join('') : `<div style="padding:12px;color:var(--emerald);font-weight:700;font-size:13px;">✅ 所有活动组件自由度均已完全约束或固定。</div>`;
 
@@ -3211,6 +3686,11 @@ async function highlightClashInSw(compA, compB) {
 }
 
 async function openShowroomWithClashes() {
+  if (!isModEnabled('viewer3d')) {
+    toast('「3D 展厅 & 几何热力图」模块当前未启用，勾选后保存即可透视查看穿模零件！');
+    openModuleStoreModal('viewer3d');
+    return;
+  }
   window._v3dLoadedOnce = true;
   switchTab('viewer3d');
   await generate3dShowroom(true);
@@ -3393,12 +3873,12 @@ function renderBatchJob(job) {
 
 window.addEventListener('DOMContentLoaded', async () => {
   await initApp();
-  fetch('/api/ram_status').then(r => r.json()).then(d => { if (d.ok) updateRamWidgets(d.ram); }).catch(()=>{});
-  setInterval(() => {
-    fetch('/api/ram_status').then(r => r.json()).then(d => { if (d.ok) updateRamWidgets(d.ram); }).catch(()=>{});
-  }, 12000);
   const h = (location.hash || '').replace('#', '').trim();
-  if (h && TAB_MAP[h]) switchTab(h);
+  if (h === 'modules') {
+    openModuleStoreModal();
+  } else if (h && TAB_MAP[h] && isModEnabled(h)) {
+    switchTab(h);
+  }
 });
 </script>
 </body>

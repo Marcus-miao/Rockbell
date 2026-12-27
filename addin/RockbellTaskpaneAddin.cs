@@ -328,8 +328,8 @@ namespace Rockbell.SwAddin
     }
 
     [ComVisible(true)]
-    [Guid("2BF6F312-91F0-4E77-8C13-53F290C11F77")]
-    [ProgId("Rockbell.TaskpaneUI6")]
+    [Guid("3CF7F312-91F0-4E77-8C13-53F290C11088")]
+    [ProgId("Rockbell.TaskpaneUI7")]
     public class RockbellTaskpaneUI : UserControl
     {
         private static readonly Color BgCanvas = Color.FromArgb(243, 244, 246);
@@ -378,13 +378,45 @@ namespace Rockbell.SwAddin
         private ArrayList _allFeatures = new ArrayList();
 
         // Tab 3: Audit, Material & Feature Tree Cleanup
+        private Panel _pnlAuditToolsCard;
+        private Button _btnCleanTree;
+        private Panel _spCleanTree;
+        private TableLayoutPanel _quickAsmRamRow;
+        private Button _btnAsmDoc;
+        private Button _btnFreeRam;
+        private Panel _spQuickMat;
+        private Label _lblMat;
+        private Panel _matRow;
         private ComboBox _cboMaterials;
         private Panel _pnlIssuesList;
         private ArrayList _materialsList = new ArrayList();
         private ArrayList _componentsList = new ArrayList();
 
-        // Tab 4: 1-Click Deliverables
+        // Tab 4: 1-Click Deliverables & Dynamic Modular Controls
+        private Panel _pnlExportBox;
+        private Label _lblExportIntro;
         private Label _lblExportFeedback;
+        private Button _bViewer3d;
+        private Button _bFlatStl;
+        private Button _bSnap;
+        private Button _bPoster;
+        private Button _bViews;
+        private Button _bBom;
+        private Button _bHw;
+        private Button _bRel;
+        private Button _bFullStudio;
+
+        // Modular Tabs & Dynamic Component Visibility
+        private TabControl _tabs;
+        private TabPage _tabRecipe;
+        private TabPage _tabFinder;
+        private TabPage _tabAudit;
+        private TabPage _tabExport;
+        private HashSet<string> _enabledMods = new HashSet<string>(new string[] {
+            "recipe", "finder", "tree", "poster", "audit", "bom", "export", "viewer3d", "asmdoctor", "guard"
+        });
+        private string _enabledSignature = "";
+        private bool _coachCatalogLoaded;
 
         public RockbellTaskpaneUI()
         {
@@ -498,26 +530,35 @@ namespace Rockbell.SwAddin
             TableLayoutPanel hdrBtns = new TableLayoutPanel();
             hdrBtns.Dock = DockStyle.Bottom;
             hdrBtns.Height = 30;
-            hdrBtns.ColumnCount = 2;
+            hdrBtns.ColumnCount = 3;
             hdrBtns.RowCount = 1;
-            hdrBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-            hdrBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            hdrBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 37F));
+            hdrBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 28F));
+            hdrBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35F));
             hdrBtns.Margin = new Padding(0);
 
-            Button btnScan = MakeBtn("↻ 扫描模型", Orange, Color.White, 27);
+            Button btnScan = MakeBtn("↻ 扫描", Orange, Color.White, 27);
             btnScan.Dock = DockStyle.Fill;
-            btnScan.Margin = new Padding(0, 1, 3, 1);
+            btnScan.Margin = new Padding(0, 1, 2, 1);
             btnScan.Click += delegate { TriggerRefreshReport(true); };
 
-            Button btnFull = MakeBtn("↗ 大屏工作台", Color.FromArgb(31, 41, 55), Color.White, 27);
+            Button btnMods = MakeBtn("⚙ 模块", Color.FromArgb(31, 41, 55), Color.FromArgb(253, 186, 116), 27);
+            btnMods.Dock = DockStyle.Fill;
+            btnMods.Margin = new Padding(2, 1, 2, 1);
+            btnMods.FlatAppearance.BorderSize = 1;
+            btnMods.FlatAppearance.BorderColor = Color.FromArgb(75, 85, 99);
+            btnMods.Click += delegate { OpenModuleSelectorDialog(); };
+
+            Button btnFull = MakeBtn("↗ 大屏台", Color.FromArgb(31, 41, 55), Color.White, 27);
             btnFull.Dock = DockStyle.Fill;
-            btnFull.Margin = new Padding(3, 1, 0, 1);
+            btnFull.Margin = new Padding(2, 1, 0, 1);
             btnFull.FlatAppearance.BorderSize = 1;
             btnFull.FlatAppearance.BorderColor = Color.FromArgb(75, 85, 99);
             btnFull.Click += delegate { LocalEngineHost.OpenFullStudioWindow(); };
 
             hdrBtns.Controls.Add(btnScan, 0, 0);
-            hdrBtns.Controls.Add(btnFull, 1, 0);
+            hdrBtns.Controls.Add(btnMods, 1, 0);
+            hdrBtns.Controls.Add(btnFull, 2, 0);
 
             innerHdr.Controls.Add(hdrBtns);
             innerHdr.Controls.Add(_lblDocName);
@@ -537,29 +578,371 @@ namespace Rockbell.SwAddin
             _lblStatusLine.Padding = new Padding(8, 0, 8, 0);
             _lblStatusLine.Text = "● 100% 本地离线模式 (127.0.0.1)";
 
-            // Main 4-Tab Control (clean titles with zero BMP-incompatible emojis)
-            TabControl tabs = new TabControl();
-            tabs.Dock = DockStyle.Fill;
-            tabs.Font = new Font("Microsoft YaHei UI", 8.6F, FontStyle.Bold);
+            // Main Modular Tab Control (auto-filtered by user's selected modules)
+            _tabs = new TabControl();
+            _tabs.Dock = DockStyle.Fill;
+            _tabs.Font = new Font("Microsoft YaHei UI", 8.6F, FontStyle.Bold);
 
-            TabPage tabRecipe = new TabPage("建模步骤");
-            TabPage tabFinder = new TabPage("秒找/孔径");
-            TabPage tabAudit = new TabPage("体检/扫除");
-            TabPage tabExport = new TabPage("一键出图");
+            _tabRecipe = new TabPage("建模步骤");
+            _tabFinder = new TabPage("秒找/孔径");
+            _tabAudit = new TabPage("体检/扫除");
+            _tabExport = new TabPage("一键出图");
 
-            BuildRecipeTab(tabRecipe);
-            BuildFinderTab(tabFinder);
-            BuildAuditTab(tabAudit);
-            BuildExportTab(tabExport);
+            BuildRecipeTab(_tabRecipe);
+            BuildFinderTab(_tabFinder);
+            BuildAuditTab(_tabAudit);
+            BuildExportTab(_tabExport);
 
-            tabs.TabPages.Add(tabRecipe);
-            tabs.TabPages.Add(tabFinder);
-            tabs.TabPages.Add(tabAudit);
-            tabs.TabPages.Add(tabExport);
+            RebuildVisibleTabsAndTools();
 
-            this.Controls.Add(tabs);
+            this.Controls.Add(_tabs);
             this.Controls.Add(_lblStatusLine);
             this.Controls.Add(hdr);
+        }
+
+        private bool IsMod(string id)
+        {
+            return _enabledMods.Contains(id);
+        }
+
+        private void ApplyModulesFromPayload(Dictionary<string, object> modObj)
+        {
+            if (modObj == null || !modObj.ContainsKey("enabled_modules") || !(modObj["enabled_modules"] is ArrayList))
+            {
+                return;
+            }
+            ArrayList arr = (ArrayList)modObj["enabled_modules"];
+            List<string> nextList = new List<string>();
+            foreach (object item in arr)
+            {
+                string s = Convert.ToString(item ?? "").Trim().ToLowerInvariant();
+                if (s.Length > 0)
+                {
+                    nextList.Add(s);
+                }
+            }
+            if (nextList.Count == 0)
+            {
+                return;
+            }
+            string sig = string.Join(",", nextList.ToArray());
+            if (sig == _enabledSignature)
+            {
+                return;
+            }
+            _enabledSignature = sig;
+            _enabledMods = new HashSet<string>(nextList);
+            RebuildVisibleTabsAndTools();
+        }
+
+        private void RebuildVisibleTabsAndTools()
+        {
+            if (_tabs == null)
+            {
+                return;
+            }
+            TabPage prevSelected = _tabs.SelectedTab;
+
+            // 1. Sub-controls inside _tabAudit
+            bool hasTree = IsMod("tree");
+            bool hasAsm = IsMod("asmdoctor");
+            bool hasGuard = IsMod("guard");
+            bool hasPoster = IsMod("poster");
+            bool hasAudit = IsMod("audit");
+            bool hasMat = hasPoster || hasAudit;
+            bool hasQuickRow = hasAsm || hasGuard;
+
+            if (_btnCleanTree != null) _btnCleanTree.Visible = hasTree;
+            if (_spCleanTree != null) _spCleanTree.Visible = hasTree && (hasQuickRow || hasMat);
+            if (_quickAsmRamRow != null)
+            {
+                _quickAsmRamRow.Visible = hasQuickRow;
+                if (_btnAsmDoc != null) _btnAsmDoc.Visible = hasAsm;
+                if (_btnFreeRam != null) _btnFreeRam.Visible = hasGuard;
+                _quickAsmRamRow.ColumnStyles[0].Width = hasAsm ? (hasGuard ? 54F : 100F) : 0F;
+                _quickAsmRamRow.ColumnStyles[1].Width = hasGuard ? (hasAsm ? 46F : 100F) : 0F;
+            }
+            if (_spQuickMat != null) _spQuickMat.Visible = hasQuickRow && hasMat;
+            if (_lblMat != null) _lblMat.Visible = hasMat;
+            if (_matRow != null) _matRow.Visible = hasMat;
+            if (_pnlIssuesList != null) _pnlIssuesList.Visible = hasAudit;
+
+            if (_pnlAuditToolsCard != null)
+            {
+                int h = 16;
+                if (hasTree) h += 33;
+                if (hasQuickRow) h += 33;
+                if (hasMat) h += 48;
+                _pnlAuditToolsCard.Visible = (hasTree || hasQuickRow || hasMat);
+                _pnlAuditToolsCard.Dock = hasAudit ? DockStyle.Top : DockStyle.Fill;
+                _pnlAuditToolsCard.Height = h;
+            }
+
+            bool showAuditTab = hasAudit || hasTree || hasMat || hasQuickRow;
+            if (_tabAudit != null)
+            {
+                _tabAudit.Text = (hasAudit && hasTree) ? "体检/扫除" : (hasAudit ? "扣分体检" : (hasTree ? "树大扫除" : "快捷工具"));
+            }
+
+            // 2. Sub-controls inside _tabExport
+            bool showExportTab = RefreshExportButtonsForModules();
+
+            // 3. Filter top-level TabPages cleanly
+            List<TabPage> desired = new List<TabPage>();
+            if (IsMod("recipe")) desired.Add(_tabRecipe);
+            if (IsMod("finder")) desired.Add(_tabFinder);
+            if (showAuditTab) desired.Add(_tabAudit);
+            if (showExportTab) desired.Add(_tabExport);
+            if (desired.Count == 0 && _tabExport != null)
+            {
+                desired.Add(_tabExport);
+            }
+
+            bool sameTabs = (_tabs.TabPages.Count == desired.Count);
+            if (sameTabs)
+            {
+                for (int i = 0; i < desired.Count; i++)
+                {
+                    if (_tabs.TabPages[i] != desired[i])
+                    {
+                        sameTabs = false;
+                        break;
+                    }
+                }
+            }
+            if (!sameTabs)
+            {
+                _tabs.SuspendLayout();
+                _tabs.TabPages.Clear();
+                foreach (TabPage tp in desired)
+                {
+                    _tabs.TabPages.Add(tp);
+                }
+                if (prevSelected != null && desired.Contains(prevSelected))
+                {
+                    _tabs.SelectedTab = prevSelected;
+                }
+                _tabs.ResumeLayout();
+            }
+
+            if (!hasAudit && _lblScoreBadge != null)
+            {
+                _lblScoreBadge.Text = string.Format("已装 {0}/10", _enabledMods.Count);
+                _lblScoreBadge.ForeColor = Color.FromArgb(253, 186, 116);
+            }
+        }
+
+        private bool RefreshExportButtonsForModules()
+        {
+            if (_pnlExportBox == null)
+            {
+                return false;
+            }
+            List<Control> vis = new List<Control>();
+            if (IsMod("viewer3d"))
+            {
+                vis.Add(_bViewer3d);
+                vis.Add(_bFlatStl);
+            }
+            if (IsMod("guard"))
+            {
+                vis.Add(_bSnap);
+            }
+            if (IsMod("poster"))
+            {
+                vis.Add(_bPoster);
+                vis.Add(_bViews);
+            }
+            if (IsMod("bom"))
+            {
+                vis.Add(_bBom);
+            }
+            if (IsMod("audit"))
+            {
+                vis.Add(_bHw);
+            }
+            if (IsMod("export"))
+            {
+                vis.Add(_bRel);
+            }
+            if (IsMod("guard") || IsMod("asmdoctor"))
+            {
+                _bFullStudio.Text = IsMod("guard") && IsMod("asmdoctor")
+                    ? "↗ 打开大屏（批量转图厂 / 干涉医生）"
+                    : (IsMod("guard") ? "↗ 打开大屏（文件夹批量转换工厂）" : "↗ 打开大屏（装配干涉雷达 & 配合医生）");
+                vis.Add(_bFullStudio);
+            }
+
+            _pnlExportBox.SuspendLayout();
+            _pnlExportBox.Controls.Clear();
+            _pnlExportBox.Controls.Add(_lblExportFeedback);
+            for (int i = vis.Count - 1; i >= 0; i--)
+            {
+                Panel sp = new Panel();
+                sp.Dock = DockStyle.Top;
+                sp.Height = 8;
+                _pnlExportBox.Controls.Add(sp);
+                _pnlExportBox.Controls.Add(vis[i]);
+            }
+            _pnlExportBox.Controls.Add(_lblExportIntro);
+            _pnlExportBox.ResumeLayout();
+            return vis.Count > 0;
+        }
+
+        private void OpenModuleSelectorDialog()
+        {
+            string[,] modDefs = new string[,] {
+                { "recipe",    "01 新手建模 · 口语化建模步骤向导" },
+                { "finder",    "01 新手建模 · 功能秒找 & 孔径公差表" },
+                { "tree",      "01 新手建模 · 特征树大扫除" },
+                { "poster",    "01 新手建模 · 规格海报 & 纯净四视图" },
+                { "audit",     "02 体检发厂 · 扣分体检 & 交作业急救包" },
+                { "bom",       "02 体检发厂 · BOM 与 Excel 双向同步" },
+                { "export",    "02 体检发厂 · 模板命名 & 发厂加工包" },
+                { "viewer3d",  "03 展厅守护 · 3D 展厅 & 制造几何热力图" },
+                { "asmdoctor", "03 展厅守护 · 装配干涉雷达 & 配合急救" },
+                { "guard",     "03 展厅守护 · 防蓝屏内存哨兵 & 批量转图" }
+            };
+
+            Form dlg = new Form();
+            dlg.Text = "Rockbell 功能模块自选与精简";
+            dlg.Size = new Size(420, 495);
+            dlg.StartPosition = FormStartPosition.CenterParent;
+            dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+            dlg.MaximizeBox = false;
+            dlg.MinimizeBox = false;
+            dlg.BackColor = BgCanvas;
+            dlg.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
+
+            Label tip = new Label();
+            tip.Text = "一键套用预设或单独勾选所需模块（未勾模块不占内存、右侧栏同步精简）：";
+            tip.Dock = DockStyle.Top;
+            tip.Height = 36;
+            tip.Padding = new Padding(10, 8, 10, 2);
+            tip.ForeColor = Graphite;
+
+            TableLayoutPanel pRow = new TableLayoutPanel();
+            pRow.Dock = DockStyle.Top;
+            pRow.Height = 34;
+            pRow.ColumnCount = 4;
+            pRow.Padding = new Padding(8, 2, 8, 2);
+            for (int c = 0; c < 4; c++) pRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25F));
+
+            Dictionary<string, CheckBox> cbMap = new Dictionary<string, CheckBox>();
+            Action<string[]> applyArr = delegate(string[] arr)
+            {
+                HashSet<string> hs = new HashSet<string>(arr);
+                foreach (KeyValuePair<string, CheckBox> kv in cbMap)
+                {
+                    kv.Value.Checked = hs.Contains(kv.Key);
+                }
+            };
+
+            Button bp1 = MakeBtn("新手(4)", Color.White, Graphite, 26);
+            bp1.Dock = DockStyle.Fill;
+            bp1.Click += delegate { applyArr(new string[] { "recipe", "finder", "tree", "audit" }); };
+
+            Button bp2 = MakeBtn("发厂(5)", Color.White, Graphite, 26);
+            bp2.Dock = DockStyle.Fill;
+            bp2.Click += delegate { applyArr(new string[] { "poster", "audit", "bom", "export", "viewer3d" }); };
+
+            Button bp3 = MakeBtn("守护(4)", Color.White, Graphite, 26);
+            bp3.Dock = DockStyle.Fill;
+            bp3.Click += delegate { applyArr(new string[] { "audit", "viewer3d", "asmdoctor", "guard" }); };
+
+            Button bp4 = MakeBtn("全选(10)", Color.White, Orange, 26);
+            bp4.Dock = DockStyle.Fill;
+            bp4.Click += delegate { applyArr(new string[] { "recipe", "finder", "tree", "poster", "audit", "bom", "export", "viewer3d", "asmdoctor", "guard" }); };
+
+            pRow.Controls.Add(bp1, 0, 0);
+            pRow.Controls.Add(bp2, 1, 0);
+            pRow.Controls.Add(bp3, 2, 0);
+            pRow.Controls.Add(bp4, 3, 0);
+
+            Panel listPnl = new Panel();
+            listPnl.Dock = DockStyle.Fill;
+            listPnl.BackColor = Color.White;
+            listPnl.AutoScroll = true;
+            listPnl.Padding = new Padding(14, 8, 10, 8);
+
+            for (int i = modDefs.GetLength(0) - 1; i >= 0; i--)
+            {
+                string id = modDefs[i, 0];
+                string lbl = modDefs[i, 1];
+                CheckBox cb = new CheckBox();
+                cb.Text = lbl;
+                cb.Dock = DockStyle.Top;
+                cb.Height = 29;
+                cb.Checked = IsMod(id);
+                cbMap[id] = cb;
+                listPnl.Controls.Add(cb);
+            }
+
+            Panel ftr = new Panel();
+            ftr.Dock = DockStyle.Bottom;
+            ftr.Height = 46;
+            ftr.Padding = new Padding(10, 7, 10, 7);
+
+            Button btnSave = MakeBtn("✓ 保存并精简面板", Orange, Color.White, 30);
+            btnSave.Dock = DockStyle.Right;
+            btnSave.Width = 148;
+            btnSave.Click += delegate
+            {
+                ArrayList chosen = new ArrayList();
+                for (int i = 0; i < modDefs.GetLength(0); i++)
+                {
+                    string id = modDefs[i, 0];
+                    if (cbMap[id].Checked) chosen.Add(id);
+                }
+                if (chosen.Count == 0)
+                {
+                    MessageBox.Show(dlg, "请至少勾选 1 个需要保留的功能模块！", "Rockbell", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                dlg.Enabled = false;
+                Task.Run(delegate
+                {
+                    Dictionary<string, object> req = new Dictionary<string, object>();
+                    req["modules"] = chosen;
+                    req["persist"] = true;
+                    Dictionary<string, object> resp = LocalEngineHost.RequestJson("POST", "/api/modules", req, 8000);
+                    Dictionary<string, object> coach = null;
+                    if ((chosen.Contains("recipe") || chosen.Contains("finder")) && !_coachCatalogLoaded)
+                    {
+                        coach = LocalEngineHost.RequestJson("GET", "/api/coach_init", null, 8000);
+                    }
+                    if (!this.IsDisposed)
+                    {
+                        this.BeginInvoke(new Action(delegate
+                        {
+                            ApplyModulesFromPayload(resp);
+                            if (coach != null) PopulateStaticCatalogs(null, coach);
+                            SetStatus(GetStr(resp, "message", "模块配置已生效"), !GetBool(resp, "ok"));
+                            dlg.Close();
+                            TriggerRefreshReport(false);
+                        }));
+                    }
+                });
+            };
+
+            Button btnClose = MakeBtn("取消", Color.White, Graphite, 30);
+            btnClose.Dock = DockStyle.Right;
+            btnClose.Width = 76;
+            btnClose.Click += delegate { dlg.Close(); };
+
+            Panel btnGap = new Panel();
+            btnGap.Dock = DockStyle.Right;
+            btnGap.Width = 8;
+
+            ftr.Controls.Add(btnClose);
+            ftr.Controls.Add(btnGap);
+            ftr.Controls.Add(btnSave);
+
+            dlg.Controls.Add(listPnl);
+            dlg.Controls.Add(pRow);
+            dlg.Controls.Add(tip);
+            dlg.Controls.Add(ftr);
+            dlg.ShowDialog(this);
         }
 
         private void BuildRecipeTab(TabPage page)
@@ -846,56 +1229,56 @@ namespace Rockbell.SwAddin
             page.BackColor = BgCanvas;
             page.Padding = new Padding(8);
 
-            Panel toolsCard = new Panel();
-            toolsCard.Dock = DockStyle.Top;
-            toolsCard.Height = 140;
-            toolsCard.BackColor = BgCard;
-            toolsCard.Padding = new Padding(8);
+            _pnlAuditToolsCard = new Panel();
+            _pnlAuditToolsCard.Dock = DockStyle.Top;
+            _pnlAuditToolsCard.Height = 140;
+            _pnlAuditToolsCard.BackColor = BgCard;
+            _pnlAuditToolsCard.Padding = new Padding(8);
 
-            Button btnCleanTree = MakeBtn("★ 一键规范重命名特征树 & 清理废草图", Orange, Color.White, 28);
-            btnCleanTree.Dock = DockStyle.Top;
-            btnCleanTree.Click += delegate { RunOneClickFeatureTreeCleanup(); };
+            _btnCleanTree = MakeBtn("★ 一键规范重命名特征树 & 清理废草图", Orange, Color.White, 28);
+            _btnCleanTree.Dock = DockStyle.Top;
+            _btnCleanTree.Click += delegate { RunOneClickFeatureTreeCleanup(); };
 
-            Panel sp0 = new Panel();
-            sp0.Dock = DockStyle.Top;
-            sp0.Height = 5;
+            _spCleanTree = new Panel();
+            _spCleanTree.Dock = DockStyle.Top;
+            _spCleanTree.Height = 5;
 
-            TableLayoutPanel quickRow = new TableLayoutPanel();
-            quickRow.Dock = DockStyle.Top;
-            quickRow.Height = 27;
-            quickRow.ColumnCount = 2;
-            quickRow.RowCount = 1;
-            quickRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54F));
-            quickRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
-            quickRow.Margin = new Padding(0);
+            _quickAsmRamRow = new TableLayoutPanel();
+            _quickAsmRamRow.Dock = DockStyle.Top;
+            _quickAsmRamRow.Height = 27;
+            _quickAsmRamRow.ColumnCount = 2;
+            _quickAsmRamRow.RowCount = 1;
+            _quickAsmRamRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54F));
+            _quickAsmRamRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
+            _quickAsmRamRow.Margin = new Padding(0);
 
-            Button btnAsmDoc = MakeBtn("↗ 装配干涉/配合医生", RoyalBlue, Color.White, 25);
-            btnAsmDoc.Dock = DockStyle.Fill;
-            btnAsmDoc.Margin = new Padding(0, 0, 2, 0);
-            btnAsmDoc.Click += delegate { LocalEngineHost.OpenFullStudioWindow("asmdoctor"); };
+            _btnAsmDoc = MakeBtn("↗ 装配干涉/配合医生", RoyalBlue, Color.White, 25);
+            _btnAsmDoc.Dock = DockStyle.Fill;
+            _btnAsmDoc.Margin = new Padding(0, 0, 2, 0);
+            _btnAsmDoc.Click += delegate { LocalEngineHost.OpenFullStudioWindow("asmdoctor"); };
 
-            Button btnFreeRam = MakeBtn("🧹 释后台内存", Emerald, Color.White, 25);
-            btnFreeRam.Dock = DockStyle.Fill;
-            btnFreeRam.Margin = new Padding(2, 0, 0, 0);
-            btnFreeRam.Click += delegate { RunDeliverableAction("free_ram"); };
+            _btnFreeRam = MakeBtn("🧹 释后台内存", Emerald, Color.White, 25);
+            _btnFreeRam.Dock = DockStyle.Fill;
+            _btnFreeRam.Margin = new Padding(2, 0, 0, 0);
+            _btnFreeRam.Click += delegate { RunDeliverableAction("free_ram"); };
 
-            quickRow.Controls.Add(btnAsmDoc, 0, 0);
-            quickRow.Controls.Add(btnFreeRam, 1, 0);
+            _quickAsmRamRow.Controls.Add(_btnAsmDoc, 0, 0);
+            _quickAsmRamRow.Controls.Add(_btnFreeRam, 1, 0);
 
-            Panel sp = new Panel();
-            sp.Dock = DockStyle.Top;
-            sp.Height = 6;
+            _spQuickMat = new Panel();
+            _spQuickMat.Dock = DockStyle.Top;
+            _spQuickMat.Height = 6;
 
-            Label lblMat = new Label();
-            lblMat.Text = "快速赋予常用材料（自动写密度算真实质量）：";
-            lblMat.ForeColor = Muted;
-            lblMat.Font = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold);
-            lblMat.Dock = DockStyle.Top;
-            lblMat.Height = 17;
+            _lblMat = new Label();
+            _lblMat.Text = "快速赋予常用材料（自动写密度算真实质量）：";
+            _lblMat.ForeColor = Muted;
+            _lblMat.Font = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold);
+            _lblMat.Dock = DockStyle.Top;
+            _lblMat.Height = 17;
 
-            Panel matRow = new Panel();
-            matRow.Dock = DockStyle.Top;
-            matRow.Height = 28;
+            _matRow = new Panel();
+            _matRow.Dock = DockStyle.Top;
+            _matRow.Height = 28;
 
             Button btnApplyMat = MakeBtn("✓ 赋材质", Graphite, Color.White, 26);
             btnApplyMat.Dock = DockStyle.Right;
@@ -907,15 +1290,15 @@ namespace Rockbell.SwAddin
             _cboMaterials.DropDownStyle = ComboBoxStyle.DropDownList;
             _cboMaterials.Font = new Font("Microsoft YaHei UI", 8.6F, FontStyle.Regular);
 
-            matRow.Controls.Add(_cboMaterials);
-            matRow.Controls.Add(btnApplyMat);
+            _matRow.Controls.Add(_cboMaterials);
+            _matRow.Controls.Add(btnApplyMat);
 
-            toolsCard.Controls.Add(matRow);
-            toolsCard.Controls.Add(lblMat);
-            toolsCard.Controls.Add(sp);
-            toolsCard.Controls.Add(quickRow);
-            toolsCard.Controls.Add(sp0);
-            toolsCard.Controls.Add(btnCleanTree);
+            _pnlAuditToolsCard.Controls.Add(_matRow);
+            _pnlAuditToolsCard.Controls.Add(_lblMat);
+            _pnlAuditToolsCard.Controls.Add(_spQuickMat);
+            _pnlAuditToolsCard.Controls.Add(_quickAsmRamRow);
+            _pnlAuditToolsCard.Controls.Add(_spCleanTree);
+            _pnlAuditToolsCard.Controls.Add(_btnCleanTree);
 
             Panel gap = new Panel();
             gap.Dock = DockStyle.Top;
@@ -930,7 +1313,7 @@ namespace Rockbell.SwAddin
 
             page.Controls.Add(_pnlIssuesList);
             page.Controls.Add(gap);
-            page.Controls.Add(toolsCard);
+            page.Controls.Add(_pnlAuditToolsCard);
         }
 
         private void BuildExportTab(TabPage page)
@@ -938,54 +1321,54 @@ namespace Rockbell.SwAddin
             page.BackColor = BgCanvas;
             page.Padding = new Padding(10);
 
-            Panel box = new Panel();
-            box.Dock = DockStyle.Fill;
-            box.BackColor = BgCard;
-            box.Padding = new Padding(12);
-            box.AutoScroll = true;
+            _pnlExportBox = new Panel();
+            _pnlExportBox.Dock = DockStyle.Fill;
+            _pnlExportBox.BackColor = BgCard;
+            _pnlExportBox.Padding = new Padding(12);
+            _pnlExportBox.AutoScroll = true;
 
-            Label intro = new Label();
-            intro.Text = "在 SolidWorks 内部一键直出实验报告、答辩海报、BOM 清单与加工压缩包（生成后自动为您打开文件或所在目录）：";
-            intro.ForeColor = Muted;
-            intro.Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Regular);
-            intro.Dock = DockStyle.Top;
-            intro.Height = 38;
+            _lblExportIntro = new Label();
+            _lblExportIntro.Text = "根据您勾选安装的功能模块，在 SolidWorks 内部一键直出对应成果（生成后自动打开文件或目录）：";
+            _lblExportIntro.ForeColor = Muted;
+            _lblExportIntro.Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Regular);
+            _lblExportIntro.Dock = DockStyle.Top;
+            _lblExportIntro.Height = 38;
 
-            Button bViewer3d = MakeBtn("▶ 生成单文件离线 3D 交互展厅 (.HTML)", RoyalBlue, Color.White, 36);
-            bViewer3d.Dock = DockStyle.Top;
-            bViewer3d.Click += delegate { RunDeliverableAction("viewer3d"); };
+            _bViewer3d = MakeBtn("▶ 生成单文件离线 3D 交互展厅 (.HTML)", RoyalBlue, Color.White, 36);
+            _bViewer3d.Dock = DockStyle.Top;
+            _bViewer3d.Click += delegate { RunDeliverableAction("viewer3d"); };
 
-            Button bFlatStl = MakeBtn("▶ 自动摆平最大底面导出 3D 打印 (.STL)", Emerald, Color.White, 34);
-            bFlatStl.Dock = DockStyle.Top;
-            bFlatStl.Click += delegate { RunDeliverableAction("flat_stl"); };
+            _bFlatStl = MakeBtn("▶ 自动摆平最大底面导出 3D 打印 (.STL)", Emerald, Color.White, 34);
+            _bFlatStl.Dock = DockStyle.Top;
+            _bFlatStl.Click += delegate { RunDeliverableAction("flat_stl"); };
 
-            Button bSnap = MakeBtn("▶ 立即拍一份防崩安全快照 (防闪退丢稿)", Graphite, Color.White, 33);
-            bSnap.Dock = DockStyle.Top;
-            bSnap.Click += delegate { RunDeliverableAction("snapshot"); };
+            _bSnap = MakeBtn("▶ 立即拍一份防崩安全快照 (防闪退丢稿)", Graphite, Color.White, 33);
+            _bSnap.Dock = DockStyle.Top;
+            _bSnap.Click += delegate { RunDeliverableAction("snapshot"); };
 
-            Button bPoster = MakeBtn("▶ 生成 1920×1200 工程规格海报 (.PNG)", Orange, Color.White, 35);
-            bPoster.Dock = DockStyle.Top;
-            bPoster.Click += delegate { RunDeliverableAction("poster"); };
+            _bPoster = MakeBtn("▶ 生成 1920×1200 工程规格海报 (.PNG)", Orange, Color.White, 35);
+            _bPoster.Dock = DockStyle.Top;
+            _bPoster.Click += delegate { RunDeliverableAction("poster"); };
 
-            Button bViews = MakeBtn("▶ 导出实验报告纯净无杂线四视图 (.PNG)", Graphite, Color.White, 33);
-            bViews.Dock = DockStyle.Top;
-            bViews.Click += delegate { RunDeliverableAction("views"); };
+            _bViews = MakeBtn("▶ 导出实验报告纯净无杂线四视图 (.PNG)", Graphite, Color.White, 33);
+            _bViews.Dock = DockStyle.Top;
+            _bViews.Click += delegate { RunDeliverableAction("views"); };
 
-            Button bBom = MakeBtn("▶ 导出整机结构化 Excel BOM 表 (.xlsx)", Color.White, Graphite, 33);
-            bBom.Dock = DockStyle.Top;
-            bBom.Click += delegate { RunDeliverableAction("bom"); };
+            _bBom = MakeBtn("▶ 导出整机结构化 Excel BOM 表 (.xlsx)", Color.White, Graphite, 33);
+            _bBom.Dock = DockStyle.Top;
+            _bBom.Click += delegate { RunDeliverableAction("bom"); };
 
-            Button bHw = MakeBtn("▶ 打包「交作业防丢件 + 低版本 .x_t 急救包」", Emerald, Color.White, 33);
-            bHw.Dock = DockStyle.Top;
-            bHw.Click += delegate { RunDeliverableAction("homework"); };
+            _bHw = MakeBtn("▶ 打包「交作业防丢件 + 低版本 .x_t 急救包」", Emerald, Color.White, 33);
+            _bHw.Dock = DockStyle.Top;
+            _bHw.Click += delegate { RunDeliverableAction("homework"); };
 
-            Button bRel = MakeBtn("▶ 打包「按工艺分文件夹发厂加工 ZIP」", Orange, Color.White, 35);
-            bRel.Dock = DockStyle.Top;
-            bRel.Click += delegate { RunDeliverableAction("release"); };
+            _bRel = MakeBtn("▶ 打包「按工艺分文件夹发厂加工 ZIP」", Orange, Color.White, 35);
+            _bRel.Dock = DockStyle.Top;
+            _bRel.Click += delegate { RunDeliverableAction("release"); };
 
-            Button bFull = MakeBtn("↗ 打开大屏（文件夹批量转换工厂 / 干涉医生）", Color.White, Orange, 33);
-            bFull.Dock = DockStyle.Top;
-            bFull.Click += delegate { LocalEngineHost.OpenFullStudioWindow("guard"); };
+            _bFullStudio = MakeBtn("↗ 打开大屏（文件夹批量转换工厂 / 干涉医生）", Color.White, Orange, 33);
+            _bFullStudio.Dock = DockStyle.Top;
+            _bFullStudio.Click += delegate { LocalEngineHost.OpenFullStudioWindow(IsMod("guard") ? "guard" : "asmdoctor"); };
 
             _lblExportFeedback = new Label();
             _lblExportFeedback.Dock = DockStyle.Top;
@@ -994,18 +1377,8 @@ namespace Rockbell.SwAddin
             _lblExportFeedback.Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold);
             _lblExportFeedback.Padding = new Padding(2, 10, 2, 2);
 
-            Control[] items = new Control[] { bViewer3d, bFlatStl, bSnap, bPoster, bViews, bBom, bHw, bRel, bFull };
-            box.Controls.Add(_lblExportFeedback);
-            for (int i = items.Length - 1; i >= 0; i--)
-            {
-                Panel sp = new Panel();
-                sp.Dock = DockStyle.Top;
-                sp.Height = 8;
-                box.Controls.Add(sp);
-                box.Controls.Add(items[i]);
-            }
-            box.Controls.Add(intro);
-            page.Controls.Add(box);
+            RefreshExportButtonsForModules();
+            page.Controls.Add(_pnlExportBox);
         }
 
         private void SetStatus(string msg, bool isError)
@@ -1094,12 +1467,28 @@ namespace Rockbell.SwAddin
                 LocalEngineHost.RequestJson("POST", "/api/set_mode", modeReq, 8000);
 
                 Dictionary<string, object> st = LocalEngineHost.RequestJson("GET", "/api/status", null, 8000);
-                Dictionary<string, object> coach = LocalEngineHost.RequestJson("GET", "/api/coach_init", null, 8000);
+                bool wantCoach = true;
+                if (st != null && st.ContainsKey("modules") && st["modules"] is Dictionary<string, object>)
+                {
+                    Dictionary<string, object> mObj = (Dictionary<string, object>)st["modules"];
+                    if (mObj.ContainsKey("enabled_modules") && mObj["enabled_modules"] is ArrayList)
+                    {
+                        ArrayList em = (ArrayList)mObj["enabled_modules"];
+                        wantCoach = em.Contains("recipe") || em.Contains("finder");
+                    }
+                }
+                Dictionary<string, object> coach = wantCoach
+                    ? LocalEngineHost.RequestJson("GET", "/api/coach_init", null, 8000)
+                    : null;
 
                 if (!this.IsDisposed)
                 {
                     this.BeginInvoke(new Action(delegate
                     {
+                        if (st != null && st.ContainsKey("modules") && st["modules"] is Dictionary<string, object>)
+                        {
+                            ApplyModulesFromPayload((Dictionary<string, object>)st["modules"]);
+                        }
                         PopulateStaticCatalogs(st, coach);
                     }));
                 }
@@ -1129,6 +1518,7 @@ namespace Rockbell.SwAddin
 
             if (coach != null && GetBool(coach, "ok"))
             {
+                _coachCatalogLoaded = true;
                 _suppressPresetEvents = true;
                 _templatesList = new ArrayList();
 
@@ -1697,8 +2087,18 @@ namespace Rockbell.SwAddin
                         LocalEngineHost.RequestJson("POST", "/api/set_mode", mReq, 8000);
                     }
                     Dictionary<string, object> res = LocalEngineHost.RequestJson("GET", "/api/report", null, 30000);
+                    bool needTree = IsMod("tree") || IsMod("recipe");
+                    if (res != null && res.ContainsKey("modules") && res["modules"] is Dictionary<string, object>)
+                    {
+                        Dictionary<string, object> mObj = (Dictionary<string, object>)res["modules"];
+                        if (mObj.ContainsKey("enabled_modules") && mObj["enabled_modules"] is ArrayList)
+                        {
+                            ArrayList em = (ArrayList)mObj["enabled_modules"];
+                            needTree = em.Contains("tree") || em.Contains("recipe");
+                        }
+                    }
                     Dictionary<string, object> treeRes = null;
-                    if (GetBool(res, "ok") && res.ContainsKey("report") && res["report"] is Dictionary<string, object>)
+                    if (needTree && GetBool(res, "ok") && res.ContainsKey("report") && res["report"] is Dictionary<string, object>)
                     {
                         Dictionary<string, object> rep = (Dictionary<string, object>)res["report"];
                         ArrayList comps = (rep.ContainsKey("components") && rep["components"] is ArrayList) ? (ArrayList)rep["components"] : new ArrayList();
@@ -1736,6 +2136,10 @@ namespace Rockbell.SwAddin
                 SetStatus(GetStr(res, "error", "读取模型失败"), true);
                 return;
             }
+            if (res.ContainsKey("modules") && res["modules"] is Dictionary<string, object>)
+            {
+                ApplyModulesFromPayload((Dictionary<string, object>)res["modules"]);
+            }
             string mode = GetStr(res, "mode", "demo");
             Dictionary<string, object> rep = res["report"] as Dictionary<string, object>;
             if (rep == null)
@@ -1745,8 +2149,16 @@ namespace Rockbell.SwAddin
             string docTitle = GetStr(rep, "doc_title", "未打开模型");
             int score = GetInt(rep, "score", 100);
             _lblDocName.Text = (mode == "live" ? "" : "[示例] ") + docTitle;
-            _lblScoreBadge.Text = string.Format("健康 {0}/100", score);
-            _lblScoreBadge.ForeColor = score >= 88 ? Color.FromArgb(52, 211, 153) : (score >= 68 ? Color.FromArgb(251, 191, 36) : Color.FromArgb(248, 113, 113));
+            if (IsMod("audit"))
+            {
+                _lblScoreBadge.Text = string.Format("健康 {0}/100", score);
+                _lblScoreBadge.ForeColor = score >= 88 ? Color.FromArgb(52, 211, 153) : (score >= 68 ? Color.FromArgb(251, 191, 36) : Color.FromArgb(248, 113, 113));
+            }
+            else
+            {
+                _lblScoreBadge.Text = string.Format("已装 {0}/10", _enabledMods.Count);
+                _lblScoreBadge.ForeColor = Color.FromArgb(253, 186, 116);
+            }
 
             if (res.ContainsKey("ram") && res["ram"] is Dictionary<string, object>)
             {
@@ -2111,12 +2523,12 @@ namespace Rockbell.SwAddin
     }
 
     [ComVisible(true)]
-    [Guid("EB94E7B2-5C41-4A9E-B832-7F16C2026F66")]
-    [ProgId("Rockbell.SwTaskpaneAddin6")]
+    [Guid("FC94E7B2-5C41-4A9E-B832-7F16C2026077")]
+    [ProgId("Rockbell.SwTaskpaneAddin7")]
     [ClassInterface(ClassInterfaceType.None)]
     public class RockbellSwAddin : ISwAddin
     {
-        public const string AddinGuid = "{EB94E7B2-5C41-4A9E-B832-7F16C2026F66}";
+        public const string AddinGuid = "{FC94E7B2-5C41-4A9E-B832-7F16C2026077}";
         private object _swApp;
         private object _taskpaneView;
         private RockbellTaskpaneUI _uiControl;
@@ -2141,7 +2553,7 @@ namespace Rockbell.SwAddin
                     object hosted = null;
                     try
                     {
-                        hosted = ComUtil.Inv(_taskpaneView, "AddControl", "Rockbell.TaskpaneUI6", "");
+                        hosted = ComUtil.Inv(_taskpaneView, "AddControl", "Rockbell.TaskpaneUI7", "");
                     }
                     catch
                     {

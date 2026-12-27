@@ -183,6 +183,113 @@ class RockbellAdversarialSuite(unittest.TestCase):
             bm = BatchConversionManager(td_p / "exports")
             self.assertEqual(bm.scan_folder(str(bdir))["count"], 1)
 
+    def test_modular_registry_presets_and_lazy_http_isolation(self):
+        import json
+        import subprocess
+        import threading
+        import urllib.error
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        import rockbell.server as srv_mod
+        from rockbell.module_registry import ALL_MODULE_IDS, ModuleConfigStore
+
+        # 1. Verify fresh Python process importing rockbell.server does NOT eagerly import heavy feature modules
+        probe_code = (
+            "import json, sys; import rockbell.server; "
+            "heavy = ['rockbell.beginner_coach','rockbell.viewer3d','rockbell.mesh_dfm',"
+            "'rockbell.assembly_doctor','rockbell.excel_sync','rockbell.poster',"
+            "'rockbell.exporter','rockbell.guard_and_batch']; "
+            "print(json.dumps([m for m in heavy if m in sys.modules]))"
+        )
+        out = subprocess.check_output([sys.executable, "-c", probe_code], cwd=str(REPO_ROOT), text=True).strip()
+        self.assertEqual(json.loads(out), [], f"Heavy modules leaked at startup: {out}")
+
+        # 2. Verify presets, custom cherry-pick & empty-selection rejection
+        with tempfile.TemporaryDirectory() as td:
+            cfg_fp = Path(td) / "user_modules.json"
+            store = ModuleConfigStore(cfg_fp)
+            self.assertFalse(store.configured)
+            self.assertEqual(store.enabled_modules, ALL_MODULE_IDS)
+
+            p_starter = store.apply_preset("starter")
+            self.assertTrue(store.configured)
+            self.assertEqual(p_starter["active_preset"], "starter")
+            self.assertEqual(p_starter["enabled_modules"], ["recipe", "finder", "tree", "audit"])
+
+            p_custom = store.save_selection(["viewer3d", "recipe"])
+            self.assertEqual(p_custom["active_preset"], "custom")
+            self.assertEqual(p_custom["enabled_modules"], ["recipe", "viewer3d"])
+
+            with self.assertRaises(ValueError):
+                store.save_selection([])
+
+            # 3. Verify live HTTP endpoint isolation & hot module switching
+            old_state = srv_mod._STATE
+            srv = ThreadingHTTPServer(("127.0.0.1", 0), srv_mod.RockbellHandler)
+            port = srv.server_address[1]
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                srv_mod._STATE = srv_mod.AppState(force_demo=True, config_path=cfg_fp)
+                srv_mod._STATE.mod_store.apply_preset("starter", persist=True)
+
+                def req_json(method, path, body=None):
+                    data = json.dumps(body).encode("utf-8") if body is not None else None
+                    rq = urllib.request.Request(
+                        f"http://127.0.0.1:{port}{path}",
+                        data=data,
+                        method=method,
+                        headers={"Content-Type": "application/json"} if data else {},
+                    )
+                    try:
+                        with urllib.request.urlopen(rq, timeout=10) as resp:
+                            return resp.status, json.loads(resp.read().decode("utf-8"))
+                    except urllib.error.HTTPError as he:
+                        try:
+                            return he.code, json.loads(he.read().decode("utf-8"))
+                        finally:
+                            he.close()
+
+                # Enabled in starter -> 200 OK; guard disabled -> ram is None in /api/report
+                code_rep, rep_data = req_json("GET", "/api/report")
+                self.assertEqual(code_rep, 200)
+                self.assertIsNone(rep_data["ram"])
+
+                code_rec, rec_data = req_json("POST", "/api/recipe", {"description": "画一块长80宽50厚6的底板"})
+                self.assertEqual(code_rec, 200)
+                self.assertTrue(rec_data["ok"])
+
+                # Disabled in starter -> strict 403 module_disabled
+                for m_verb, d_path, d_body in (
+                    ("POST", "/api/export_3d_viewer", {}),
+                    ("GET", "/api/ram_status", None),
+                    ("GET", "/api/assembly_doctor", None),
+                    ("GET", "/api/bom.xlsx", None),
+                ):
+                    c_dis, b_dis = req_json(m_verb, d_path, d_body)
+                    self.assertEqual(c_dis, 403, f"Expected 403 on disabled {d_path}")
+                    self.assertEqual(b_dis["code"], "module_disabled")
+
+                # Single-module cherry-pick ('recipe' WITHOUT 'tree') still allows /api/feature_tree for timeline, blocks /api/feature_tree_apply
+                c_mod1, _ = req_json("POST", "/api/modules", {"modules": ["recipe"]})
+                self.assertEqual(c_mod1, 200)
+                c_ft_read, _ = req_json("GET", "/api/feature_tree?part_id=part_01")
+                self.assertEqual(c_ft_read, 200)
+                c_ft_write, _ = req_json("POST", "/api/feature_tree_apply", {"part_id": "part_01"})
+                self.assertEqual(c_ft_write, 403)
+
+                # Hot-enable 'guard' + 'viewer3d' -> endpoints immediately unlock 200 OK!
+                c_mod2, b_mod2 = req_json("POST", "/api/modules", {"modules": ["guard", "viewer3d"]})
+                self.assertEqual(c_mod2, 200)
+                self.assertEqual(b_mod2["enabled_count"], 2)
+                c_ram, b_ram = req_json("GET", "/api/ram_status")
+                self.assertEqual(c_ram, 200)
+                self.assertIn("sys_used_pct", b_ram["ram"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                srv_mod._STATE = old_state
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

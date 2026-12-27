@@ -14,8 +14,8 @@ $PyCfg    = Join-Path $BinDir "python_path.txt"
 
 $CscExe    = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $RegAsmExe = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\RegAsm.exe"
-$AddinGuid = "{EB94E7B2-5C41-4A9E-B832-7F16C2026F66}"
-$LegacyGuids = @("{DA94E7B2-5C41-4A9E-B832-7F16C2026E55}", "{CF94E7B2-5C41-4A9E-B832-7F16C2026D44}", "{BF94E7B2-5C41-4A9E-B832-7F16C2026C33}", "{AE94E7B2-5C41-4A9E-B832-7F16C2026B22}", "{9D84E7B2-5C41-4A9E-B832-7F16C2026A11}")
+$AddinGuid = "{FC94E7B2-5C41-4A9E-B832-7F16C2026077}"
+$LegacyGuids = @("{EB94E7B2-5C41-4A9E-B832-7F16C2026F66}", "{DA94E7B2-5C41-4A9E-B832-7F16C2026E55}", "{CF94E7B2-5C41-4A9E-B832-7F16C2026D44}", "{BF94E7B2-5C41-4A9E-B832-7F16C2026C33}", "{AE94E7B2-5C41-4A9E-B832-7F16C2026B22}", "{9D84E7B2-5C41-4A9E-B832-7F16C2026A11}")
 
 function Test-IsAdmin {
     $current = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -126,14 +126,18 @@ if ($Action -eq "Install") {
         "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin4",
         "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin5",
         "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin6",
+        "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin7",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI2",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI3",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI4",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI5",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI6",
+        "HKCU:\Software\Classes\Rockbell.TaskpaneUI7",
         "HKCU:\Software\Classes\CLSID\$AddinGuid",
+        "HKCU:\Software\Classes\CLSID\{EB94E7B2-5C41-4A9E-B832-7F16C2026F66}",
         "HKCU:\Software\Classes\CLSID\{DA94E7B2-5C41-4A9E-B832-7F16C2026E55}",
+        "HKCU:\Software\Classes\CLSID\{3CF7F312-91F0-4E77-8C13-53F290C11088}",
         "HKCU:\Software\Classes\CLSID\{2BF6F312-91F0-4E77-8C13-53F290C11F77}",
         "HKCU:\Software\Classes\CLSID\{1AE5F312-91F0-4E77-8C13-53F290C11E66}"
     )) {
@@ -184,18 +188,22 @@ elseif ($Action -eq "Uninstall") {
         "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin4",
         "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin5",
         "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin6",
+        "HKCU:\Software\Classes\Rockbell.SwTaskpaneAddin7",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI2",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI3",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI4",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI5",
         "HKCU:\Software\Classes\Rockbell.TaskpaneUI6",
+        "HKCU:\Software\Classes\Rockbell.TaskpaneUI7",
         "HKCU:\Software\Classes\CLSID\$AddinGuid",
+        "HKCU:\Software\Classes\CLSID\{EB94E7B2-5C41-4A9E-B832-7F16C2026F66}",
         "HKCU:\Software\Classes\CLSID\{DA94E7B2-5C41-4A9E-B832-7F16C2026E55}",
         "HKCU:\Software\Classes\CLSID\{CF94E7B2-5C41-4A9E-B832-7F16C2026D44}",
         "HKCU:\Software\Classes\CLSID\{BF94E7B2-5C41-4A9E-B832-7F16C2026C33}",
         "HKCU:\Software\Classes\CLSID\{AE94E7B2-5C41-4A9E-B832-7F16C2026B22}",
         "HKCU:\Software\Classes\CLSID\{9D84E7B2-5C41-4A9E-B832-7F16C2026A11}",
+        "HKCU:\Software\Classes\CLSID\{3CF7F312-91F0-4E77-8C13-53F290C11088}",
         "HKCU:\Software\Classes\CLSID\{2BF6F312-91F0-4E77-8C13-53F290C11F77}",
         "HKCU:\Software\Classes\CLSID\{1AE5F312-91F0-4E77-8C13-53F290C11E66}",
         "HKCU:\Software\Classes\CLSID\{09D4F312-91F0-4E77-8C13-53F290C11D55}",

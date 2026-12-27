@@ -263,11 +263,17 @@ class DemoWorkspace:
         self.reset()
 
     def reset(self):
-        from .assembly_doctor import build_demo_assembly_doctor_state
         self.state = copy.deepcopy(INITIAL_DEMO_ASSEMBLY)
         self._init_demo_feature_trees()
-        self.asm_doctor_state = build_demo_assembly_doctor_state()
+        self._asm_doctor_state = None
         return self.get_snapshot()
+
+    @property
+    def asm_doctor_state(self) -> Dict[str, Any]:
+        if self._asm_doctor_state is None:
+            from .assembly_doctor import build_demo_assembly_doctor_state
+            self._asm_doctor_state = build_demo_assembly_doctor_state()
+        return self._asm_doctor_state
 
     def _init_demo_feature_trees(self):
         presets = {

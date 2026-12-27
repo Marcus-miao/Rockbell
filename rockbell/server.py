@@ -1,57 +1,28 @@
-"""Rockbell Local HTTP API Server (pure Python stdlib `http.server`)."""
+"""Rockbell Local HTTP API Server (pure Python stdlib `http.server` with per-module lazy loading)."""
 
 import base64
 import datetime
 import json
 import mimetypes
 import os
+import re
 import urllib.parse
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from . import __version__
-from .assembly_doctor import format_assembly_health_report
 from .auditor import analyze_snapshot
-from .beginner_coach import (
-    COMMON_BEARINGS,
-    FASTENER_CLEARANCE_TABLE,
-    INCREMENTAL_STEP_TEMPLATES,
-    PRINT_FIT_GRADES,
-    RECIPE_TEMPLATES,
-    SW_FEATURE_CATALOG,
-    generate_modeling_recipe,
-    parse_incremental_step,
-    search_sw_features,
-)
 from .constants import COMMON_MATERIALS, PROCESS_CATEGORIES
-from .excel_sync import build_bom_workbook_bytes, parse_and_diff_bom_xlsx
-from .exporter import (
-    build_beginner_homework_zip,
-    build_release_zip,
-    preview_export_plan,
-    sanitize_filename,
-)
-from .guard_and_batch import (
-    BatchConversionManager,
-    SnapshotManager,
-    read_system_and_sw_memory,
-)
-from .mesh_dfm import (
-    build_demo_scene_components,
-    orient_mesh_flat_on_z0,
-    write_binary_stl_bytes,
-)
 from .mock_data import DemoWorkspace
-from .poster import render_tech_spec_poster
+from .module_registry import ModuleConfigStore, get_disabled_error_payload
 from .sw_bridge import (
     SWBridgeError,
     SolidWorksBridge,
     detect_installed_versions,
     is_sw_process_running,
 )
-from .viewer3d import build_interactive_3d_html
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -59,17 +30,63 @@ EXPORTS_DIR = ROOT_DIR / "exports"
 EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _safe_stem(raw: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n\t]+', "_", (raw or "").strip())
+    cleaned = re.sub(r"_+", "_", cleaned).strip(" ._")
+    return cleaned or "Model"
+
+
 class AppState:
-    def __init__(self, force_demo: bool = False):
+    def __init__(self, force_demo: bool = False, config_path: Optional[Path] = None):
         self.demo_ws = DemoWorkspace()
         self.bridge = SolidWorksBridge("SldWorks.Application")
         self.mode = "demo" if force_demo else ("live" if is_sw_process_running() else "demo")
-        self.snapshots = SnapshotManager(EXPORTS_DIR / "snapshots", max_keep_per_model=15)
-        self.batch_mgr = BatchConversionManager(EXPORTS_DIR)
+        self.mod_store = ModuleConfigStore(config_path or (ROOT_DIR / "user_modules.json"))
+        self._snapshots = None
+        self._batch_mgr = None
         self.last_clash_names: list = []
         self.last_interferences: list = []
 
+    @property
+    def snapshots(self):
+        if self._snapshots is None:
+            from .guard_and_batch import SnapshotManager
+            self._snapshots = SnapshotManager(EXPORTS_DIR / "snapshots", max_keep_per_model=15)
+        return self._snapshots
+
+    @property
+    def batch_mgr(self):
+        if self._batch_mgr is None:
+            from .guard_and_batch import BatchConversionManager
+            self._batch_mgr = BatchConversionManager(EXPORTS_DIR)
+        return self._batch_mgr
+
+    def sync_modules_from_disk(self) -> None:
+        prev = list(self.mod_store.enabled_modules)
+        prev_cfg = self.mod_store.configured
+        if self.mod_store.config_path.is_file() or prev_cfg:
+            self.mod_store.reload()
+        if self.mod_store.enabled_modules != prev:
+            self.on_modules_updated()
+
+    def on_modules_updated(self) -> None:
+        if not self.mod_store.is_enabled("guard"):
+            if self._snapshots is not None:
+                try:
+                    self._snapshots.configure_auto_guard(False, 5, self.auto_snapshot_tick)
+                except Exception:
+                    pass
+                self._snapshots = None
+            if self._batch_mgr is not None:
+                try:
+                    self._batch_mgr.request_stop()
+                except Exception:
+                    pass
+                self._batch_mgr = None
+
     def auto_snapshot_tick(self):
+        if not self.mod_store.is_enabled("guard"):
+            return
         if self.mode == "live" and is_sw_process_running():
             self.snapshots.create_snapshot(
                 is_live=True,
@@ -117,6 +134,19 @@ class RockbellHandler(BaseHTTPRequestHandler):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self._send_bytes(body, "application/json; charset=utf-8", code=code)
 
+    def _require_module(self, module_id: str) -> bool:
+        if _STATE.mod_store.is_enabled(module_id):
+            return True
+        self.send_json(get_disabled_error_payload(module_id), 403)
+        return False
+
+    def _require_any_module(self, *module_ids: str) -> bool:
+        if _STATE.mod_store.is_any_enabled(*module_ids):
+            return True
+        primary = module_ids[0] if module_ids else "unknown"
+        self.send_json(get_disabled_error_payload(primary), 403)
+        return False
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -131,7 +161,13 @@ class RockbellHandler(BaseHTTPRequestHandler):
             self.send_json({"ok": True, "project": "Rockbell", "version": __version__})
             return
 
+        if path == "/api/modules":
+            _STATE.sync_modules_from_disk()
+            self.send_json(_STATE.mod_store.get_payload())
+            return
+
         if path == "/api/status":
+            _STATE.sync_modules_from_disk()
             inst = detect_installed_versions()
             self.send_json({
                 "ok": True,
@@ -141,6 +177,7 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 "installed": inst,
                 "materials": COMMON_MATERIALS,
                 "processes": PROCESS_CATEGORIES,
+                "modules": _STATE.mod_store.get_payload(),
             })
             return
 
@@ -148,12 +185,17 @@ class RockbellHandler(BaseHTTPRequestHandler):
             try:
                 snap = _STATE.get_current_snapshot()
                 rep = analyze_snapshot(snap)
+                ram_payload = None
+                if _STATE.mod_store.is_enabled("guard"):
+                    from .guard_and_batch import read_system_and_sw_memory
+                    ram_payload = read_system_and_sw_memory()
                 self.send_json({
                     "ok": True,
                     "mode": _STATE.mode,
                     "no_active_doc": bool(snap.get("no_active_doc")),
                     "installed": detect_installed_versions(),
-                    "ram": read_system_and_sw_memory(),
+                    "ram": ram_payload,
+                    "modules": _STATE.mod_store.get_payload(),
                     "report": rep,
                 })
             except Exception as e:
@@ -161,6 +203,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/ram_status":
+            if not self._require_module("guard"):
+                return
+            from .guard_and_batch import read_system_and_sw_memory
             self.send_json({
                 "ok": True,
                 "mode": _STATE.mode,
@@ -171,7 +216,10 @@ class RockbellHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/assembly_doctor":
+            if not self._require_module("asmdoctor"):
+                return
             try:
+                from .assembly_doctor import format_assembly_health_report
                 ignore_fast = qs.get("ignore_fasteners", ["0"])[0] == "1"
                 snap = _STATE.get_current_snapshot()
                 if _STATE.mode == "live":
@@ -197,14 +245,30 @@ class RockbellHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/snapshots":
+            if not self._require_module("guard"):
+                return
             self.send_json({"ok": True, **_STATE.snapshots.list_snapshots()})
             return
 
         if path == "/api/batch_status":
+            if not self._require_module("guard"):
+                return
+            from .guard_and_batch import read_system_and_sw_memory
             self.send_json({"ok": True, "job": _STATE.batch_mgr.get_status(), "ram": read_system_and_sw_memory()})
             return
 
         if path == "/api/coach_init":
+            if not self._require_any_module("recipe", "finder"):
+                return
+            from .beginner_coach import (
+                COMMON_BEARINGS,
+                FASTENER_CLEARANCE_TABLE,
+                INCREMENTAL_STEP_TEMPLATES,
+                PRINT_FIT_GRADES,
+                RECIPE_TEMPLATES,
+                SW_FEATURE_CATALOG,
+                generate_modeling_recipe,
+            )
             cat_order = []
             for item in SW_FEATURE_CATALOG:
                 if item["category"] not in cat_order:
@@ -223,12 +287,17 @@ class RockbellHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/feature_search":
+            if not self._require_module("finder"):
+                return
+            from .beginner_coach import search_sw_features
             q = qs.get("q", [""])[0]
             cat = qs.get("cat", [""])[0]
             self.send_json({"ok": True, "results": search_sw_features(q, cat)})
             return
 
         if path == "/api/feature_tree":
+            if not self._require_any_module("tree", "recipe"):
+                return
             try:
                 part_id = qs.get("part_id", [""])[0]
                 file_path = qs.get("file_path", [""])[0]
@@ -242,10 +311,13 @@ class RockbellHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/bom.xlsx":
+            if not self._require_module("bom"):
+                return
             try:
+                from .excel_sync import build_bom_workbook_bytes
                 snap = _STATE.get_current_snapshot()
                 xlsx_bytes = build_bom_workbook_bytes(snap)
-                stem = sanitize_filename(os.path.splitext(snap.get("doc_title") or "Model")[0])
+                stem = _safe_stem(os.path.splitext(snap.get("doc_title") or "Model")[0])
                 fn_ascii = f"Rockbell_BOM_{datetime.datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
                 fn_utf8 = urllib.parse.quote(f"Rockbell_BOM_{stem}.xlsx")
                 self._send_bytes(
@@ -294,17 +366,35 @@ class RockbellHandler(BaseHTTPRequestHandler):
             return
 
         try:
+            if path == "/api/modules":
+                persist = bool(payload.get("persist", True))
+                preset_id = str(payload.get("preset") or "").strip()
+                if preset_id:
+                    res = _STATE.mod_store.apply_preset(preset_id, persist=persist)
+                else:
+                    raw_mods = payload.get("modules")
+                    if not isinstance(raw_mods, list):
+                        self.send_json({"ok": False, "error": "请传入 modules 列表或 preset 套餐名"}, 400)
+                        return
+                    res = _STATE.mod_store.save_selection(raw_mods, persist=persist)
+                _STATE.on_modules_updated()
+                self.send_json({
+                    **res,
+                    "message": f"✅ 已应用模块配置：{res['active_preset_label']}（共装载 {res['enabled_count']}/{res['total_count']} 项，未选功能已卸除内存占用）",
+                })
+                return
+
             if path == "/api/set_mode":
                 target_mode = payload.get("mode", "demo")
                 prog_id = payload.get("prog_id") or _STATE.bridge.preferred_prog_id
                 allow_launch = bool(payload.get("allow_launch", False))
+
                 if target_mode == "demo":
                     _STATE.mode = "demo"
                     if payload.get("reset"):
                         _STATE.demo_ws.reset()
                     self.send_json({"ok": True, "mode": "demo", "message": "已切换至内置离线示例模式"})
                     return
-                # Switch to live SolidWorks
                 _STATE.bridge.preferred_prog_id = prog_id
                 if allow_launch:
                     info = _STATE.bridge.launch_or_attach(prog_id)
@@ -342,6 +432,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/recipe":
+                if not self._require_module("recipe"):
+                    return
+                from .beginner_coach import generate_modeling_recipe, parse_incremental_step
                 desc = payload.get("description", "")
                 if payload.get("incremental"):
                     self.send_json({"ok": True, "recipe": parse_incremental_step(desc)})
@@ -350,6 +443,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/append_feature":
+                if not self._require_module("recipe"):
+                    return
+                from .beginner_coach import parse_incremental_step
                 desc = (payload.get("description") or "").strip()
                 allow_defaults = bool(payload.get("allow_defaults", False))
                 explicit_ops = payload.get("op_cfgs") or ([payload["op_cfg"]] if payload.get("op_cfg") else None)
@@ -423,6 +519,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/undo_last_feature":
+                if not self._require_module("recipe"):
+                    return
                 target = payload.get("target") or ("live" if _STATE.mode == "live" else "demo")
                 if target == "live":
                     res = _STATE.bridge.undo_last_feature_on_active_part()
@@ -445,6 +543,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/build_recipe_part":
+                if not self._require_module("recipe"):
+                    return
+                from .beginner_coach import generate_modeling_recipe
                 desc = (payload.get("description") or "").strip()
                 allow_defaults = bool(payload.get("allow_defaults", False))
                 rec_parsed = None
@@ -513,6 +614,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/feature_tree_apply":
+                if not self._require_module("tree"):
+                    return
                 part_id = payload.get("part_id", "")
                 file_path = payload.get("file_path", "")
                 renames = payload.get("renames") or {}
@@ -527,6 +630,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/export_spec_poster":
+                if not self._require_module("poster"):
+                    return
+                from .poster import render_tech_spec_poster
                 snap = _STATE.get_current_snapshot()
                 rep = analyze_snapshot(snap)
                 comps = rep.get("components") or []
@@ -553,7 +659,7 @@ class RockbellHandler(BaseHTTPRequestHandler):
 
                 posters_dir = EXPORTS_DIR / "posters"
                 posters_dir.mkdir(parents=True, exist_ok=True)
-                stem = sanitize_filename(os.path.splitext(comp["file_name"])[0])
+                stem = _safe_stem(os.path.splitext(comp["file_name"])[0])
                 poster_fn = f"Rockbell_工程规格海报_{stem}_{ts}.png"
                 out_png = str(posters_dir / poster_fn)
                 render_tech_spec_poster(
@@ -593,6 +699,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/assign_material":
+                if not self._require_any_module("poster", "audit"):
+                    return
                 part_id = payload.get("part_id", "")
                 file_path = payload.get("file_path", "")
                 mat_id = payload.get("material_id", "")
@@ -609,6 +717,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/fix_mmgs":
+                if not self._require_module("audit"):
+                    return
                 part_id = payload.get("part_id", "")
                 file_path = payload.get("file_path", "")
                 if _STATE.mode == "live":
@@ -620,6 +730,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/excel_diff":
+                if not self._require_module("bom"):
+                    return
+                from .excel_sync import parse_and_diff_bom_xlsx
                 b64 = payload.get("data_b64", "")
                 if not b64:
                     self.send_json({"ok": False, "error": "未收到 Excel 文件内容"}, 400)
@@ -631,6 +744,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/apply_properties":
+                if not self._require_module("bom"):
+                    return
                 updates = payload.get("updates_by_path") or {}
                 if not isinstance(updates, dict) or not updates:
                     self.send_json({"ok": False, "error": "没有待写入的属性变更"}, 400)
@@ -645,6 +760,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/preview_export":
+                if not self._require_module("export"):
+                    return
+                from .exporter import preview_export_plan
                 snap = _STATE.get_current_snapshot()
                 plan = preview_export_plan(
                     snap,
@@ -657,6 +775,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/export_release_zip":
+                if not self._require_module("export"):
+                    return
+                from .exporter import build_release_zip, sanitize_filename
                 snap = _STATE.get_current_snapshot()
                 ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
                 stem = sanitize_filename(os.path.splitext(snap.get("doc_title") or "Release")[0])
@@ -680,6 +801,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/export_homework_zip":
+                if not self._require_module("audit"):
+                    return
+                from .exporter import build_beginner_homework_zip, sanitize_filename
                 snap = _STATE.get_current_snapshot()
                 ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
                 stem = sanitize_filename(os.path.splitext(snap.get("doc_title") or "Homework")[0])
@@ -701,6 +825,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/export_four_views":
+                if not self._require_module("poster"):
+                    return
                 ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
                 sub_name = f"views_{ts}"
                 out_dir = EXPORTS_DIR / sub_name
@@ -734,6 +860,10 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/export_3d_viewer":
+                if not self._require_module("viewer3d"):
+                    return
+                from .mesh_dfm import build_demo_scene_components
+                from .viewer3d import build_interactive_3d_html
                 highlight_clashes = bool(payload.get("highlight_clashes", True))
                 clash_list = _STATE.last_clash_names if highlight_clashes else []
                 interferences = _STATE.last_interferences if highlight_clashes else []
@@ -761,7 +891,7 @@ class RockbellHandler(BaseHTTPRequestHandler):
                     interferences=interferences,
                 )
                 ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-                stem = sanitize_filename(os.path.splitext(doc_title)[0])
+                stem = _safe_stem(os.path.splitext(doc_title)[0])
                 out_sub = EXPORTS_DIR / "showroom3d"
                 out_sub.mkdir(parents=True, exist_ok=True)
                 fn_html = f"Rockbell_3D离线交互展厅_{stem}_{ts}.html"
@@ -782,12 +912,19 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/export_auto_flat_stl":
+                if not self._require_module("viewer3d"):
+                    return
+                from .mesh_dfm import (
+                    build_demo_scene_components,
+                    orient_mesh_flat_on_z0,
+                    write_binary_stl_bytes,
+                )
                 ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
                 out_sub = EXPORTS_DIR / "auto_flat_stl"
                 out_sub.mkdir(parents=True, exist_ok=True)
                 if _STATE.mode == "live":
                     snap = _STATE.get_current_snapshot()
-                    stem = sanitize_filename(os.path.splitext(snap.get("doc_title") or "Part")[0])
+                    stem = _safe_stem(os.path.splitext(snap.get("doc_title") or "Part")[0])
                     fn_stl = f"Rockbell_自动摆平贴底_{stem}_{ts}.stl"
                     out_fp = out_sub / fn_stl
                     info = _STATE.bridge.export_auto_flat_stl_from_active(
@@ -798,7 +935,7 @@ class RockbellHandler(BaseHTTPRequestHandler):
                     snap = _STATE.demo_ws.get_snapshot()
                     demo_items = build_demo_scene_components(snap)
                     target_item = next((x for x in demo_items if x["part_id"] == "part_03"), demo_items[0])
-                    stem = sanitize_filename(os.path.splitext(target_item["name"])[0])
+                    stem = _safe_stem(os.path.splitext(target_item["name"])[0])
                     fn_stl = f"Rockbell_自动摆平贴底_{stem}_{ts}.stl"
                     out_fp = out_sub / fn_stl
                     otris, oinfo = orient_mesh_flat_on_z0(target_item["tris"])
@@ -824,6 +961,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/toggle_mate":
+                if not self._require_module("asmdoctor"):
+                    return
                 mate_nm = str(payload.get("mate_name") or "").strip()
                 suppress = bool(payload.get("suppress", True))
                 if not mate_nm:
@@ -839,6 +978,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/highlight_clash":
+                if not self._require_module("asmdoctor"):
+                    return
                 ca = str(payload.get("comp_a") or "")
                 cb = str(payload.get("comp_b") or "")
                 if _STATE.mode == "live":
@@ -849,6 +990,9 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/release_inactive_docs":
+                if not self._require_module("guard"):
+                    return
+                from .guard_and_batch import read_system_and_sw_memory
                 before_mem = read_system_and_sw_memory()
                 if _STATE.mode == "live" and is_sw_process_running():
                     res = _STATE.bridge.close_inactive_documents()
@@ -865,6 +1009,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/snapshot_create":
+                if not self._require_module("guard"):
+                    return
                 note = str(payload.get("note") or "手动防崩安全快照").strip()
                 res = _STATE.snapshots.create_snapshot(
                     is_live=(_STATE.mode == "live" and is_sw_process_running()),
@@ -882,12 +1028,16 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/snapshot_restore":
+                if not self._require_module("guard"):
+                    return
                 sid = str(payload.get("snap_id") or "").strip()
                 res = _STATE.snapshots.restore_snapshot(sid, _STATE.bridge, _STATE.demo_ws)
                 self.send_json({"ok": True, **res})
                 return
 
             if path == "/api/snapshot_auto_config":
+                if not self._require_module("guard"):
+                    return
                 en = bool(payload.get("enabled", False))
                 iv = int(payload.get("interval_min") or 5)
                 _STATE.snapshots.configure_auto_guard(en, iv, _STATE.auto_snapshot_tick)
@@ -896,6 +1046,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/batch_scan":
+                if not self._require_module("guard"):
+                    return
                 folder = str(payload.get("folder") or "").strip()
                 rec = bool(payload.get("recursive", True))
                 scan = _STATE.batch_mgr.scan_folder(folder, recursive=rec)
@@ -903,6 +1055,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/batch_start":
+                if not self._require_module("guard"):
+                    return
                 job = _STATE.batch_mgr.start_job(
                     folder_path=str(payload.get("folder") or ""),
                     formats=payload.get("formats") or ["step", "stl"],
@@ -918,6 +1072,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/batch_stop":
+                if not self._require_module("guard"):
+                    return
                 _STATE.batch_mgr.request_stop()
                 self.send_json({"ok": True, "message": "已发送安全停止信号，当前文件导出并关闭后将立即停机。"})
                 return
@@ -927,9 +1083,24 @@ class RockbellHandler(BaseHTTPRequestHandler):
             self.send_json({"ok": False, "error": str(e)}, 500)
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8788, force_demo: bool = False):
+def run_server(
+    host: str = "127.0.0.1",
+    port: int = 8788,
+    force_demo: bool = False,
+    preset: str = "",
+    modules: Optional[list] = None,
+):
     global _STATE
     _STATE = AppState(force_demo=force_demo)
+    if preset:
+        _STATE.mod_store.apply_preset(preset, persist=True)
+    elif modules:
+        _STATE.mod_store.save_selection(modules, persist=True)
+    mod_info = _STATE.mod_store.get_payload()
     server = ThreadingHTTPServer((host, port), RockbellHandler)
-    print(f"[Rockbell v{__version__}] Server listening at http://{host}:{port}/ (initial mode: {_STATE.mode})", flush=True)
+    print(
+        f"[Rockbell v{__version__}] Server listening at http://{host}:{port}/ "
+        f"(mode: {_STATE.mode}, modules: {mod_info['enabled_count']}/{mod_info['total_count']} [{mod_info['active_preset']}])",
+        flush=True,
+    )
     server.serve_forever()

@@ -6,7 +6,9 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 
-# Local runtime exports, compiled local add-in binaries & temporary CAD artifacts
+# Local runtime exports, user module selection, compiled local add-in binaries & temporary CAD artifacts
+user_modules.json
+user_modules.json.tmp
 addin/bin/
 exports/
 output/

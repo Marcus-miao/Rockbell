@@ -8,6 +8,22 @@
 
 ---
 
+## 🧩 模块化按需自选安装（v1.3 新增 · 零冗余内存）
+
+不想被用不到的按钮打扰？Rockbell 支持**像装组件包一样按需选择要装载的功能**：
+- **4 套一键场景套餐 + 10 项单功能自由勾选**：
+  - `🎓 新手学习轻量版（4项）`：仅保留口语建模步骤向导、菜单秒找/孔径公差表、特征树大扫除、扣分体检；
+  - `🏭 出图与发厂交付版（5项）`：规格海报/四视图、发图前体检、Excel BOM 同步、模板发厂打包、离线 3D 展厅；
+  - `🛡️ 防蓝屏守护与装配版（4项）`：16G 电脑内存监控释压 + 防崩快照时光机 + 批量转图厂、装配干涉医生、3D 热力图、体检；
+  - `✨ 全功能旗舰版（10项）`：装载全部 10 个模块，也可在任意套餐基础上**单独勾选/取消任意一项功能**。
+- **真·按需懒加载 & 双端界面同步精简**：未勾选的功能模块**后端 Python 代码完全不导入内存、后台轮询定时器零启动**，且网页工作台左侧栏与 **SolidWorks 右侧内嵌小栏（点击顶部 `⚙ 模块`）同步隐藏未装模块**，随时可一键增删、毫秒级热生效。
+- **三种自选方式**：
+  1. 双击根目录 **`setup_rockbell.bat`** 打开 Windows 图形化组件自选安装器；
+  2. 首次打开网页工作台自动弹出「功能自选向导」（后续随时点左下角 **`🧩 模块管理 / 增删`**）；
+  3. 命令行指定：`python app.py --preset starter` 或 `python app.py --modules recipe,finder,viewer3d`。
+
+---
+
 ## 核心功能亮点
 
 ### 一、面向新手的 9 大「零门槛建模向导 & 交作业防翻车」工具
@@ -88,7 +104,9 @@ pip install -r requirements.txt
 ```
 > 仅依赖宽松开源协议库：`openpyxl`（MIT，Excel BOM 双向读写）、`Pillow`（MIT-CMU，合成 1920×1200 工程规格海报）与 Windows 下的 `pywin32`（PSF，直连本机 SolidWorks COM）。
 
-### 2. 两种使用形态（均 100% 支持断网纯离线运行）
+### 2. 先选功能（可选）与两种使用形态（均 100% 支持断网纯离线运行）
+
+> 💡 **按需精简安装**：首次使用可直接双击 **`setup_rockbell.bat`**，勾选你需要的套餐或单功能（不运行也会在首次打开工作台时弹出可视化选择框，或在 SolidWorks 右侧边栏顶部点击 **`⚙ 模块`** 随时增删）。
 
 #### 方式 A：直接内嵌进 SolidWorks 右侧「任务窗格」（推荐！）
 无需安装 Visual Studio，仓库不含任何闭源 DLL，直接利用 Windows 自带的 `.NET` 编译器在本地 1 秒离线生成并嵌入 SolidWorks 右侧边栏（就像官方「设计库」一样长在 SW 内部，边看建模步骤/孔径表边画图，不遮挡 3D 视口，断网/飞行模式下 100% 正常使用）：
@@ -130,14 +148,16 @@ pip install -r requirements.txt
 
 ```text
 Rockbell/
-├── app.py                      # 命令行启动入口（支持独立无边框桌面窗）
+├── app.py                      # 命令行启动入口（支持 --preset / --modules 按需装载）
+├── setup_rockbell.bat          # Windows 图形化功能组件自选安装向导（推荐首次运行）
 ├── start_rockbell.bat          # Windows 双击启动独立大屏工作台
 ├── install_sw_addin.bat        # 一键离线编译并永久注册 SW 右侧内嵌任务窗格插件
 ├── uninstall_sw_addin.bat      # 一键彻底卸载 SW 右侧任务窗格插件并清理注册表
 ├── open_sw_with_rockbell.bat   # 免管理员权限：直接拉起 SW 并热挂载右侧内嵌任务窗格
 ├── requirements.txt            # 轻量开源依赖 (openpyxl + Pillow + pywin32)
 ├── addin/
-│   ├── RockbellTaskpaneAddin.cs # 纯 C# 晚绑定多版本 SW 右侧任务窗格原生插件源码 (0 Interop DLL)
+│   ├── RockbellTaskpaneAddin.cs # 纯 C# 晚绑定多版本 SW 右侧任务窗格原生插件源码 (支持动态模块精简)
+│   ├── installer_gui.ps1       # WinForms 图形化组件自选安装器与 CLI 配置脚本
 │   └── manage_addin.ps1        # 离线 csc.exe 构建、热挂载与注册表管理脚本
 ├── macros/
 │   ├── Launch_Rockbell.bas     # SolidWorks 工具栏一键呼出 VBA 宏源码
@@ -145,8 +165,9 @@ Rockbell/
 ├── docs/
 │   └── ARCHITECTURE.md         # 多版本 COM 晚绑定与 API 降级架构说明
 ├── tests/
-│   └── test_rockbell_suite.py  # 离线对抗测试集（口语/防乱画/网格DFM/3D展厅/装配医生/快照/批处理）
+│   └── test_rockbell_suite.py  # 离线对抗测试集（口语/防乱画/网格DFM/3D展厅/装配医生/模块懒加载隔离）
 └── rockbell/
+    ├── module_registry.py      # 10 项独立功能注册表、4 套场景预设与用户自选持久化存储
     ├── constants.py            # 纯整数枚举常量、常用材料库、打印机尺寸与人话修复指南
     ├── beginner_coach.py       # 自然语言特征转建模步骤向导、单位/错别字归一化与超纲诚实拦截
     ├── mesh_dfm.py             # 纯 Python 三维网格解析、悬空/射线薄壁/CNC内直角检测与自动摆平引擎
