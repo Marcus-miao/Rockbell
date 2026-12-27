@@ -120,7 +120,7 @@ def _cn_num_to_int(cn: str) -> Optional[int]:
 
 
 def _normalize_colloquial_input(text: str) -> str:
-    """Normalize full-width chars, beginner typos, cm/dm units -> mm, and Chinese count numerals."""
+    """Normalize full-width chars, beginner typos, cm/dm units -> mm, blueprint shorthand, and Chinese numerals."""
     if not text:
         return ""
     s = text.translate(str.maketrans("０１２３４５６７８９．＊✕φΦ∅", "0123456789.*×ØØØ"))
@@ -134,14 +134,39 @@ def _normalize_colloquial_input(text: str) -> str:
         ("斜倒角", "倒角"),
         ("到角", "倒角"),
         ("导角", "倒角"),
+        ("导个R", "倒个R"),
+        ("导个r", "倒个R"),
+        ("导R", "倒R"),
+        ("导r", "倒R"),
+        ("导个C", "倒个C"),
+        ("导个c", "倒个C"),
+        ("导C", "倒C"),
+        ("导c", "倒C"),
         ("螺丝洞", "螺丝孔"),
         ("圆窟窿", "圆孔"),
         ("窟窿眼", "圆孔"),
         ("掏成空壳", "抽壳"),
         ("抽空成壳", "抽壳"),
         ("正中心", "正中间"),
+        ("正中央", "正中间"),
     ):
         s = s.replace(bad, good)
+
+    # Blueprint count-hole shorthand: "4-M5", "4×M4", "6-Ø8" -> "4个M5", "6个Ø8"
+    s = re.sub(r"(?<![a-zA-Z\d])(\d+)\s*[-×*]\s*(?=[mMøØΦ]\s*\d)", r"\1个", s)
+
+    # Chinese numerals before metric units ("一公分" -> "1公分", "两厘米" -> "2厘米", "半厘米" -> "0.5厘米")
+    s = re.sub(r"半\s*(厘米|公分|分米)", lambda m: f"0.5{m.group(1)}", s)
+
+    def _conv_cn_unit(m: re.Match) -> str:
+        val = _cn_num_to_int(m.group(1))
+        return f"{val}{m.group(2)}" if val is not None else m.group(0)
+
+    s = re.sub(
+        r"(?<![一二两三四五六七八九十第])([一二两三四五六七八九十]{1,3})\s*(厘米|公分|分米|毫米)",
+        _conv_cn_unit,
+        s,
+    )
 
     # Shorthand "10*6*1厘米" / "10×6cm" -> convert all components in the shorthand group to mm
     def _conv_xyz3_cm(m: re.Match) -> str:
@@ -179,13 +204,18 @@ def _normalize_colloquial_input(text: str) -> str:
         flags=re.IGNORECASE,
     )
 
-    # Convert Chinese count numerals only before explicit feature-count nouns (preserves "四个角", "两条槽", "两头")
+    # Convert Chinese count numerals ("二十四个" after 齿数, "二十八齿", "八个直径6的通孔", "六个M4")
     def _conv_cn_cnt(m: re.Match) -> str:
         val = _cn_num_to_int(m.group(1))
         return f"{val}{m.group(2)}" if val is not None else m.group(0)
 
     s = re.sub(
-        r"(?<![一二两三四五六七八九十第周])([二两三四五六七八九十]{1,3})\s*(个(?=\s*(?:直径|外径|半径|[øØΦmM]\d|圆?通?孔|盲孔|沉头孔|安装孔|螺丝孔|小?孔|圆?洞|眼|齿|凸耳))|个齿|处(?=\s*(?:孔|洞|槽)))",
+        r"(?<=齿数)\s*([一二两三四五六七八九十]{1,3})\s*(个?)",
+        lambda m: f"{_cn_num_to_int(m.group(1)) or m.group(1)}{m.group(2)}",
+        s,
+    )
+    s = re.sub(
+        r"(?<![一二两三四五六七八九十第周])([二两三四五六七八九十]{1,3})\s*(个(?=\s*(?:直径|外径|半径|[øØΦmM]\d|圆?通?孔|盲孔|沉头孔|安装孔|螺丝孔|小?孔|圆?洞|眼|齿|凸耳))|个?齿|处(?=\s*(?:孔|洞|槽)))",
         _conv_cn_cnt,
         s,
     )
@@ -268,8 +298,18 @@ def _check_unsupported_cad_request(raw: str, stage: str = "base") -> Optional[Di
         }
 
     # 3. Freeform lofts / organic surfaces / 3D text engraving
-    if any(k in low for k in ("莫比乌斯", "汽车外壳", "鼠标外壳", "曲面放样", "放样曲面", "边界曲面", "自由曲面", "螺旋桨", "叶轮", "刻字", "印字", "浮雕字", "包覆")):
-        is_text = any(k in low for k in ("刻字", "印字", "浮雕字", "包覆"))
+    is_text_engrave = any(k in low for k in ("刻字", "印字", "浮雕字", "包覆")) or bool(
+        re.search(r"(?:刻|雕|印)[^，,。]{0,14}(?:字|logo|文字)", low)
+    )
+    is_freeform_loft = any(
+        k in low
+        for k in (
+            "莫比乌斯", "汽车外壳", "车壳", "超跑", "鼠标外壳", "流线型", "空气动力学",
+            "曲面放样", "放样曲面", "放样", "边界曲面", "自由曲面", "螺旋桨", "叶轮", "扭曲叶片",
+        )
+    )
+    if is_text_engrave or is_freeform_loft:
+        is_text = is_text_engrave
         return {
             "diagnosis": {
                 "ok": False,
@@ -441,9 +481,9 @@ def _extract_number(pattern: str, text: str, default: float) -> float:
 
 
 def _bdim(text: str, kw_pat: str, default: float = 0.0) -> float:
-    """Bidirectional dimension extractor: matches BOTH '半径30' / '厚10毫米' AND '10毫米厚的...' / '16的洞'."""
+    """Bidirectional dimension extractor: matches '高度45mm', '板厚统一5mm', '拉个80毫米长', '1.5模的', '16的洞'."""
     m1 = re.search(
-        rf"(?:{kw_pat})\s*(?:为|是|都?留|统一留|大概|约|=|:|：)?\s*[øØΦrRdDcC]?\s*(\d+(?:\.\d+)?)\s*(cm|厘米|公分|mm|毫米)?",
+        rf"(?:{kw_pat})(?:度)?\s*(?:统一|都|各|均)?\s*(?:按|为|是|都?留|统一留|大概|约|=|:|：)?\s*[øØΦrRdDcC]?\s*(\d+(?:\.\d+)?)\s*(cm|厘米|公分|mm|毫米)?",
         text,
         re.IGNORECASE,
     )
@@ -453,7 +493,7 @@ def _bdim(text: str, kw_pat: str, default: float = 0.0) -> float:
         return val * 10.0 if unit in ("cm", "厘米", "公分") else val
 
     m2 = re.search(
-        rf"(?<![mMrRdDcCøØΦ\d.])(\d+(?:\.\d+)?)\s*(cm|厘米|公分|mm|毫米)?\s*(?:的|厚|宽|长|高|深)?\s*(?:的)?\s*(?:{kw_pat})",
+        rf"(?<![深高长宽厚距离mMrRdDcCøØΦ\d.])(\d+(?:\.\d+)?)\s*(cm|厘米|公分|mm|毫米)?\s*(?:的)?\s*(?:{kw_pat})(?![a-zA-Z0-9])",
         text,
         re.IGNORECASE,
     )
@@ -495,15 +535,15 @@ def _extract_explicit_axis_dims(text: str) -> Tuple[Optional[float], Optional[fl
 
 
 _BASE_SOLID_NOUNS = (
-    "球", "半球", "圆锥", "圆台", "锥", "漏斗", "圆环", "甜甜圈", "o型圈", "胶圈",
-    "圆柱", "圆棒", "圆杆", "圆棍", "柱子", "圆饼", "圆盘", "圆管", "管子", "圆筒", "套筒", "主管",
+    "球", "半球", "钢珠", "珠子", "圆珠", "圆锥", "圆台", "锥", "漏斗", "圆环", "甜甜圈", "o型圈", "胶圈",
+    "圆柱", "圆棒", "圆杆", "圆棍", "柱子", "圆饼", "圆盘", "圆管", "钢管", "碳管", "铝管", "铜管", "管子", "圆筒", "套筒", "主管", "轮毂", "转盘",
     "正方体", "立方体", "方块", "方铁块", "方柱", "长方体", "长方板", "扁平钢板", "钢板", "铝板",
-    "底板", "垫板", "滑板", "板子", "板", "底座", "台子", "叉头", "毛坯", "阀块", "分流块", "块",
+    "底板", "垫板", "垫座", "滑板", "板子", "板", "底座", "台子", "叉头", "毛坯", "阀块", "分流块", "块",
     "六角", "六边形", "六棱柱", "螺母", "八角", "八棱柱", "五边形", "三棱柱", "多边形", "多棱柱",
-    "五角星", "六角星", "星形", "齿轮", "直齿轮", "齿盘",
+    "五角星", "六角星", "星形", "齿轮", "直齿轮", "正齿轮", "直齿", "齿盘",
     "哑铃", "葫芦", "阶梯轴", "传动轴", "阶梯圆轴", "定位轴肩",
     "弯管", "十字", "工字", "h型", "h形", "u型", "u形", "凹槽", "槽钢",
-    "t型", "t形", "丁字", "l型", "l形", "角铁", "角码", "直角支架", "支架", "安装架",
+    "t型", "t形", "t字", "丁字", "l型", "l形", "角铁", "角码", "直角支架", "直角L", "直角铝件", "支架", "安装架",
     "梯形", "燕尾", "楔形", "斜坡块", "三角块", "半圆柱", "拱门", "拱形", "d型轴",
     "法兰", "端盖", "轴套", "夹持座", "外壳", "盒子", "盒盖", "收纳盒", "壳体", "防护壳",
     "轮坯", "皮带轮", "带轮", "工作台", "转台", "连杆", "摇臂", "曲柄", "拨叉", "散热器",
@@ -514,12 +554,13 @@ _ACTION_VERBS = (
     "修圆", "弄圆", "搞圆", "变圆",
     "削出", "削一圈", "削一个", "削个", "削成", "削掉", "削平",
     "掀开", "抽壳", "掏空", "挖空", "掏一个", "掏个", "浅浅掏", "浅掏", "掏一圈", "掏穿",
-    "捅穿", "打穿", "打通", "打一个", "打个", "打4", "打6", "打8", "打3", "打2", "均匀打", "各打", "一字排开打", "对穿",
+    "捅穿", "打穿", "打通", "打一个", "打个", "打4", "打5", "打6", "打8", "打3", "打2", "均匀打", "均匀排", "均布打", "各打", "各开", "一字排开打", "对穿",
     "钻一个", "钻个", "钻一条", "钻压力", "往里钻", "往上钻", "往下钻",
     "挖一条", "挖一个", "挖个", "挖掉", "挖穿", "挖宽",
-    "切掉", "切一个", "切个", "切宽", "切出", "切通", "拉一条", "拉通", "车一圈", "车掉", "车个", "车出", "铣穿", "啃进去",
+    "铣一个", "铣个", "铣一条", "铣出", "铣穿", "往下铣",
+    "切掉", "切一个", "切个", "切穿", "切宽", "切出", "切通", "拉一条", "拉通", "车一圈", "车掉", "车个", "车出", "啃进去",
     "开一排", "开两条", "开一条", "开个", "开一个", "开槽", "扩一圈", "扩一个", "扩直径",
-    "往上立", "立起", "立一根", "立一块", "一直立", "长出一根", "长出一个", "长出一段", "长出一块", "长出4", "长出",
+    "往上立", "立起", "立一根", "立一块", "一直立", "长出一根", "长出一个", "长出一段", "长出一块", "长出4", "长出", "往上长",
     "鼓出来", "鼓起", "凸出一圈", "凸出", "接出去", "接一根", "接一段",
     "加一块", "加一个", "加两块", "加厚", "加外径", "各焊", "各贴", "连着",
 )
@@ -538,7 +579,9 @@ def _clause_has_executable_intent(c: str) -> bool:
     """Return True if clause already contains a concrete CAD base solid or modifier action."""
     c_str = c.strip()
     c_clean = _strip_reference_context_numbers(c_str)
-    if any(v in c_clean for v in _ACTION_VERBS):
+    if any(v in c_clean for v in _ACTION_VERBS) or bool(
+        re.search(r"(?:打|钻|挖|切|铣|开|掏|扩|车)\s*(?:直径|外径|半径|宽|长|深|[øØΦmM]\s*\d|\d)", c_clean)
+    ):
         return True
     # Target/location preambles ("把皮带轮最外圈...大圆边", "把整个长方体阀块...12条外直棱", "在底下那个大圆盘上...", "回到...耳朵上")
     if c_str.startswith(("把", "在", "回到", "转到", "翻到", "翻回", "顺着", "沿着", "绕着")):
@@ -583,7 +626,8 @@ _CONTINUATION_PREFIX_RE = re.compile(
     r"环槽内径|外径\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*[（(]|上下两面各往里掏深|(?:中间)?剩下一层|"
     r"转弯半径|弯曲半径|左段|中段|右段|第一段|第二段|第三段|上底|下底|顶上大口|底下小口|"
     r"顶面往里|顶边往里|左边侧面往下|右边侧面往下|斜着一刀|削完|顺着轴往里|"
-    r"一直穿|全部打穿|全部切穿|直接切通|全切穿|全打穿|两片耳朵都穿|两边都穿|上下全贯通|前后彻底贯通|前后方向完全切通|"
+    r"一直穿|全部打穿|全部切穿|直接切通|直接打穿|直接切穿|直接打通|直接贯通|全切穿|全打穿|两片耳朵都穿|两边都穿|上下全贯通|前后彻底贯通|前后方向完全切通|"
+    r"深度?\s*\d|离两边|孔心距|"
     r"(?:这样)?(?:刚好|正好)|千万别|别伤到|别切到|别留|用来|"
     r"留出|算上|整根|零件总|截面总高|上下两块横翼板|正中间竖着连起来|由横竖两条)"
 )
@@ -627,29 +671,68 @@ def _split_compound_clauses(desc: str) -> List[str]:
         prev = clauses[-1]
         prev_main, _ = _split_main_and_parens(prev)
 
-        # 1. Unified multi-phrase base introducers
-        if ("漏斗" in clauses[0]) and any(k in s for k in ("大口", "小口", "锥斗", "翻出", "平法兰边", "出料管", "直管", "掏空", "壁厚")):
+        # 1. Unified multi-phrase base introducers (keep base part's own dimension clauses attached to clauses[0]!)
+        c0_low = clauses[0].lower()
+        has_inc_cut_or_mod = any(
+            k in s
+            for k in (
+                "打孔", "打个", "打一个", "打4", "打6", "打8", "钻", "捅穿", "挖", "铣", "切掉", "切穿",
+                "圆角", "倒角", "斜角", "抽壳", "键槽", "腰型", "加强筋", "三角筋",
+            )
+        )
+        if ("漏斗" in clauses[0]) and any(k in s for k in ("大口", "小口", "上口", "下口", "锥斗", "翻出", "平法兰边", "出料", "细管", "直管", "掏空", "壁厚", "整体壁厚")):
             clauses[-1] = prev + "，" + s
             continue
-        if ("哑铃" in clauses[0]) and len(clauses) == 1 and any(k in s for k in ("中间是", "握把左右", "配重块")) and not any(
+        if ("哑铃" in clauses[0]) and len(clauses) == 1 and any(k in s for k in ("中间", "握把", "两头", "两端", "圆饼", "圆杆", "配重块", "总长")) and not any(
             k in s for k in ("斜角", "倒角", "圆角", "磨", "削")
         ):
             clauses[-1] = prev + "，" + s
             continue
-        if ("工字" in clauses[0] or "h型" in clauses[0].lower()) and len(clauses) == 1 and any(k in s for k in ("截面总高", "横翼板", "腹板厚")):
+        if ("阶梯" in clauses[0]) and len(clauses) == 1 and any(k in s for k in ("左头", "右头", "左段", "中段", "右段", "两头", "两端", "中间", "粗段", "轴肩", "轴颈", "总长")) and not has_inc_cut_or_mod:
             clauses[-1] = prev + "，" + s
             continue
-        if (
-            ("十字" in clauses[0])
-            and len(clauses) == 1
-            and ("底盘" in s or "十字交叉" in s)
-            and "卡槽" not in s
-            and "t型" not in s.lower()
-            and not any(k in s for k in ("长出", "圆筒", "立", "捅穿", "打"))
+        if ("工字" in clauses[0] or "h型" in c0_low) and len(clauses) == 1 and any(k in s for k in ("截面总高", "总高", "横翼板", "翼缘", "翼板", "腹板", "总长")) and not has_inc_cut_or_mod:
+            clauses[-1] = prev + "，" + s
+            continue
+        if ("十字" in clauses[0]) and len(clauses) == 1 and any(
+            k in s for k in ("底盘", "十字交叉", "跨度", "臂宽", "臂展", "板厚")
+        ) and "卡槽" not in s and "t型" not in s.lower() and not has_inc_cut_or_mod:
+            clauses[-1] = prev + "，" + s
+            continue
+        if any(k in c0_low for k in ("l型", "直角l", "角码", "角铁", "直角支架", "直角铝件")) and len(clauses) == 1 and any(
+            k in s for k in ("水平底板", "往上立起一块", "竖直电机安装板", "底边", "立起来", "两边外", "宽度", "板厚", "板壁厚", "宽", "厚", "高")
+        ) and not has_inc_cut_or_mod:
+            clauses[-1] = prev + "，" + s
+            continue
+        if any(k in c0_low for k in ("u型", "u形", "槽钢", "铝槽", "t型", "t形", "t字", "丁字")) and len(clauses) == 1 and any(
+            k in s for k in ("顶上横梁", "总宽", "外宽", "总高", "立边", "板厚", "槽壁厚", "壁厚", "往里拉伸", "拉个", "总长")
+        ) and not has_inc_cut_or_mod:
+            clauses[-1] = prev + "，" + s
+            continue
+        if any(k in clauses[0] for k in ("齿轮", "直齿", "正齿")) and len(clauses) == 1 and any(
+            k in s for k in ("模数", "模的", "齿数", "齿", "齿宽", "厚度", "厚")
+        ) and not has_inc_cut_or_mod and "轮毂" not in s:
+            clauses[-1] = prev + "，" + s
+            continue
+        if any(k in clauses[0] for k in ("圆台", "圆锥")) and len(clauses) == 1 and any(
+            k in s for k in ("底下大圆", "顶上小圆", "大圆", "小圆", "上底", "下底", "高度", "高")
+        ) and not has_inc_cut_or_mod:
+            clauses[-1] = prev + "，" + s
+            continue
+        if any(k in clauses[0] for k in ("法兰", "端盖")) and len(clauses) == 1 and any(
+            k in s for k in ("大圆盘", "外径", "同心凸台", "凸起", "正中间再留", "留个")
+        ) and not any(k in s for k in ("分度圆", "节圆", "均布", "四角", "圆角", "倒角", "键槽")):
+            clauses[-1] = prev + "，" + s
+            continue
+        if any(k in clauses[0] for k in ("管", "轴套", "圆棒", "定位销", "圆柱")) and len(clauses) == 1 and any(
+            k in s for k in ("外径", "外头", "内径", "内孔", "里头", "壁厚", "拉个", "截成", "总长", "直径", "高")
+        ) and not has_inc_cut_or_mod:
+            clauses[-1] = prev + "，" + s
+            continue
+        if len(clauses) == 1 and not has_inc_cut_or_mod and re.match(
+            r"^(?:长|宽|高|厚|直径|外径|内径|半径|板厚|壁厚|总长|总宽|总高|底面|\d+(?:\.\d+)?\s*(?:毫米|mm)?(?:长|宽|高|厚|的底面))",
+            s,
         ):
-            clauses[-1] = prev + "，" + s
-            continue
-        if ("L型" in clauses[0] or "l型" in clauses[0]) and len(clauses) == 1 and any(k in s for k in ("水平底板", "往上立起一块", "竖直电机安装板")):
             clauses[-1] = prev + "，" + s
             continue
         if ("摇臂" in clauses[0] or "连杆" in clauses[0]) and len(clauses) == 1 and any(
@@ -738,6 +821,15 @@ def _extract_relative_anchors(text: str) -> Dict[str, Any]:
     if m_sym_fb:
         anchors["sym_z_margin"] = float(m_sym_fb.group(1))
 
+    m_sym_both = re.search(
+        r"(?:孔心)?(?:离|距)(?:两边|四周|外边|侧边|外沿|边沿)(?:外沿|边沿|边缘|边|距离)*(?:都是|统一|各是|各为|为|是)?\s*(\d+(?:\.\d+)?)",
+        text,
+    )
+    if m_sym_both:
+        v_mg = float(m_sym_both.group(1))
+        anchors.setdefault("sym_x_margin", v_mg)
+        anchors.setdefault("sym_z_margin", v_mg)
+
     m_bot_rng = re.search(r"离(?:最底下|最)?底面(?:高|往上)?\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:到|至|~|-)\s*(\d+(?:\.\d+)?)", text)
     if m_bot_rng:
         anchors["y_from_bottom"] = (float(m_bot_rng.group(1)) + float(m_bot_rng.group(2))) / 2.0
@@ -796,8 +888,10 @@ def _extract_relative_anchors(text: str) -> Dict[str, Any]:
     if m_lr_span:
         anchors["sym_x_spacing"] = float(m_lr_span.group(1))
 
-    # Target cylindrical segment diameter hint: e.g. "在直径30那段细轴", "直径36那段轴", "直径36那头"
-    m_seg_d = re.search(r"(?:外径|直径)\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:那段|那头|那截)", text)
+    # Target cylindrical segment or specific hole diameter hint: e.g. "在直径30那段细轴", "中间那个Ø26大孔"
+    m_seg_d = re.search(r"(?:外径|直径|[øØΦ])\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:那段|那头|那截)", text)
+    if not m_seg_d:
+        m_seg_d = re.search(r"那个\s*(?:直径|[øØΦ])?\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?\s*(?:的)?(?:大孔|小孔|圆孔|通孔|盲孔|孔)", text)
     if m_seg_d:
         anchors["target_segment_d"] = float(m_seg_d.group(1))
 
@@ -824,20 +918,24 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
     if explicit_r <= 0 and "圆角" not in clean_main:
         explicit_r = _extract_number(r"(?:^|[^\u4e00-\u9fa5a-zA-Z])[rR]\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
 
-    # Careful not to mistake PCD ("绕着中心直径120的那一圈" / "沿着直径98毫米的分度圆") or counterbore for hole diameter!
-    hole_text = re.sub(r"(?:绕着|绕|沿着|沿|分布圆|分度圆|节圆)[^，,]*?(?:直径|半径)\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?(?:的那一圈|的分度圆|一圈)?", " ", clean_main)
-    hole_text = re.sub(r"[^，,]*?分度圆[^，,]*", " ", hole_text)
-    hole_text = re.sub(r"(?:并在|顺便在|再在|再从|顶面这[0-9一二三四五六七八九十两]*个孔口)[^，,]*?(?:扩|浅掏)[^，,]*", " ", hole_text)
-    explicit_d = _bdim(hole_text, r"通孔直径|盲孔直径|内孔直径|先用直径|每个孔直径|外径|直径|孔径|大径|圆通孔|通孔|盲孔|盲坑|内孔|轴孔|主轴孔|轴承大孔|轴承孔|销轴孔|顶杆孔|侧锁孔|安装孔|螺丝孔|安装眼儿?|圆洞|浅圆坑|圆坑|洞|孔|眼儿?|圆筒|圆台轮毂|中间圆台|环台|圆柱杆|粗圆柱|圆柱|柱子|圆盘|法兰", 0.0)
-    if explicit_d <= 0:
-        explicit_d = _extract_number(r"[øØΦdD]\s*(\d+(?:\.\d+)?)", hole_text, 0.0)
-    diam = explicit_d if explicit_d > 0 else (explicit_r * 2.0 if explicit_r > 0 else (screw_d if screw_d > 0 else first_num))
-
-    inner_d = _bdim(clean_main, r"内径|内圈直径|内圈|小孔直径", 0.0)
-
-    pcd = _bdim(desc, r"分度圆直径|分度圆|分布圆直径|分布圆|节圆直径|节圆|绕着中心直径|绕中心直径|一圈直径", 0.0)
+    # Careful not to mistake PCD ("在Ø60的圆周上" / "按Ø68的节圆" / "沿着Ø72的分度圆" / "直径84mm的圆圈") or counterbore for hole diameter!
+    pcd = _bdim(desc, r"分度圆直径|分布圆直径|节圆直径|绕着中心直径|绕中心直径|一圈直径", 0.0)
     if pcd <= 0:
-        m_pcd2 = re.search(r"(?:绕着?中心|沿着?).*?直径\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:的那一圈|的分度圆)", desc)
+        m_pcd_pre = re.search(
+            r"(?:直径|[øØΦ])\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?\s*的?\s*(?:分度圆|分布圆|节圆|圆周|圆圈)",
+            desc,
+        )
+        if m_pcd_pre:
+            pcd = float(m_pcd_pre.group(1))
+    if pcd <= 0:
+        m_pcd_post = re.search(
+            r"(?:分度圆|分布圆|节圆)\s*(?:直径)?\s*[øØΦ]?\s*(\d+(?:\.\d+)?)",
+            desc,
+        )
+        if m_pcd_post:
+            pcd = float(m_pcd_post.group(1))
+    if pcd <= 0:
+        m_pcd2 = re.search(r"(?:绕着?(?:正中间|中心)|沿着?).*?(?:直径|[øØΦ])\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?:的那一圈|的分度圆|的圆周|的圆圈)", desc)
         if m_pcd2:
             pcd = float(m_pcd2.group(1))
     if pcd <= 0:
@@ -848,6 +946,28 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
                 pcd_r = float(m_rad_c.group(1))
         if pcd_r > 0:
             pcd = pcd_r * 2.0
+
+    hole_text = re.sub(
+        r"(?:绕着?(?:正中间|中心)?|沿着?|在|按)?[^，,打钻排开均]{0,10}?(?:直径|半径|[øØΦ])\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*的?\s*(?:分度圆|分布圆|节圆|圆周|圆圈|那一圈)",
+        " ",
+        clean_main,
+    )
+    hole_text = re.sub(
+        r"(?:分度圆|分布圆|节圆)\s*(?:直径|半径)?\s*[øØΦ]?\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?",
+        " ",
+        hole_text,
+    )
+    hole_text = re.sub(r"(?:并在|顺便在|再在|再从|顶面这[0-9一二三四五六七八九十两]*个孔口)[^，,]*?(?:扩|浅掏)[^，,]*", " ", hole_text)
+    # Strip existing-hole reference like "中间那个Ø26大孔的上口边缘" when chamfering/filleting
+    if any(k in clean_main for k in ("倒角", "斜角", "圆角")) or re.search(r"[cCrR]\s*\d", clean_main):
+        hole_text = re.sub(r"那个\s*[øØΦ]?\s*\d+(?:\.\d+)?\s*(?:大孔|小孔|圆孔|孔)", " ", hole_text)
+    explicit_d = (
+        _extract_number(r"[øØΦ]\s*(\d+(?:\.\d+)?)", hole_text, 0.0)
+        or _bdim(hole_text, r"通孔直径|盲孔直径|内孔直径|先用直径|每个孔直径|外径|直径|孔径|大径|圆通孔|通孔|盲孔|盲坑|内孔|轴孔|主轴孔|轴承大孔|轴承孔|销轴孔|顶杆孔|侧锁孔|安装孔|螺丝孔|安装眼儿?|圆洞|浅圆坑|圆坑|洞|孔|眼儿?|圆筒|圆台轮毂|中间圆台|环台|圆柱杆|粗圆柱|圆柱|柱子|圆盘|法兰", 0.0)
+    )
+    diam = explicit_d if explicit_d > 0 else (explicit_r * 2.0 if explicit_r > 0 else (screw_d if screw_d > 0 else first_num))
+
+    inner_d = _bdim(clean_main, r"内径|内圈直径|内圈|小孔直径", 0.0)
 
     # Directional slot / box dimensions ("前后长40、左右宽4", "左右宽26、往下深42", "宽16高12")
     ax_dx, ax_dz, ax_dy = _extract_explicit_axis_dims(clean_main)
@@ -941,10 +1061,17 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
         and any(k in clean_main for k in ("长出", "立起", "鼓", "加"))
     )
     is_fillet_op = (
-        (any(k in fillet_check_txt for k in ("圆角", "倒圆", "磨圆", "导圆", "修圆", "弄圆", "搞圆", "变圆", "圆滑", "r角")) or bool(re.search(r"(?:倒|磨|修|弄)\s*[rR]\s*\d", fillet_check_txt)))
+        (
+            any(k in fillet_check_txt for k in ("圆角", "倒圆", "磨圆", "导圆", "修圆", "弄圆", "搞圆", "变圆", "圆滑", "r角"))
+            or bool(re.search(r"(?:倒|磨|修|弄|加|给|来|做)[一圈个]*\s*[rR]\s*\d", fillet_check_txt))
+        )
         and not is_corner_bosses
     )
-    is_chamfer_op = any(k in clean_main for k in ("倒角", "斜角", "去毛刺", "切斜角")) or bool(re.search(r"(?:倒|削)\s*[cC]\s*\d", clean_main))
+    is_chamfer_op = (
+        any(k in clean_main for k in ("倒角", "斜角", "去毛刺", "切斜角"))
+        or bool(re.search(r"(?:倒|削|做|来|给|加)[一圈个]*\s*[cC]\s*\d", clean_main))
+        or bool(re.search(r"倒[一圈个]*[^，,]{0,12}45\s*(?:度|°)角?", clean_main))
+    )
     is_wrench_flats = (
         ("扁位" in desc or (("扳手" in desc or "对称" in desc) and any(k in desc for k in ("削平", "铣平", "切平"))))
         and not is_poly_boss
@@ -976,22 +1103,22 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
     is_radial_lugs = any(k in clean_main for k in ("一圈", "均布", "周围")) and any(k in clean_main for k in ("耳朵", "凸耳", "扇叶", "叶片", "凸起", "外齿")) and "环台" not in clean_main
     bolt_check_txt = re.sub(r"(?:扩|浅掏|掏|车|鼓|凸出)一圈[^，,]*", " ", clean_main)
     is_bolt_circle = (
-        (any(k in bolt_check_txt for k in ("均匀打", "均匀转一圈", "均布", "那一圈", "分度圆", "圆周", "周围一圈", "四个爪子")) and any(k in bolt_check_txt for k in ("孔", "洞", "眼")))
+        (any(k in bolt_check_txt for k in ("均匀打", "均匀排", "均匀转一圈", "均布", "那一圈", "分度圆", "节圆", "分布圆", "圆周", "圆圈", "周围一圈", "四个爪子")) and any(k in bolt_check_txt for k in ("孔", "洞", "眼")))
         and not is_fillet_op and not is_chamfer_op
     )
-    is_corner_holes = any(k in clean_main for k in ("四角", "四个角")) and any(k in clean_main for k in ("孔", "洞", "眼")) and not is_fillet_op and not is_chamfer_op and not is_corner_bosses
-    is_additive_verb = any(k in clean_main for k in ("往上长出", "往上鼓", "往上凸", "往上立", "立起", "鼓出来", "往外凸出"))
+    is_corner_holes = any(k in clean_main for k in ("四角", "四个角", "四个角落")) and any(k in clean_main for k in ("孔", "洞", "眼")) and not is_fillet_op and not is_chamfer_op and not is_corner_bosses
+    is_additive_verb = any(k in clean_main for k in ("往上长出", "往上长", "同心往上拉伸", "往上拉伸", "往上鼓", "往上凸", "往上立", "立起", "鼓出来", "往外凸出"))
     is_twin_ears = any(k in clean_main for k in ("两块板", "两片耳", "双耳板", "两块立板", "夹板")) and is_additive_verb and not is_fillet_op
     is_split_slit = any(k in clean_main for k in ("开口缝", "开口夹紧缝", "夹紧缝", "抱紧缝", "开口槽", "拉一条口子")) and not any(k in clean_main for k in ("螺丝孔", "锁紧孔"))
-    is_cross_slots = ("十字" in clean_main and any(k in clean_main for k in ("槽", "切", "挖"))) and not is_t_slot and not is_bolt_circle
+    is_cross_slots = ("十字" in clean_main and any(k in clean_main for k in ("槽", "切", "挖", "铣"))) and not is_t_slot and not is_bolt_circle
     is_slice = any(k in clean_main for k in ("下半部分", "上半部分", "切平", "切掉一半")) and not is_slope_cut and not is_wrench_flats
     is_cut_action = (
-        any(k in clean_main for k in ("切", "挖", "打", "钻", "捅", "穿", "掏", "浅掏", "扩", "车掉", "铣穿", "拉通", "啃", "开槽", "开孔", "通孔", "盲孔", "盲坑", "凹坑", "盲槽", "沉头孔", "沉孔", "方孔", "圆坑", "洞", "眼", "削", "去掉", "缺口", "缝"))
+        any(k in clean_main for k in ("切", "挖", "铣", "打", "钻", "捅", "穿", "掏", "浅掏", "扩", "车掉", "铣穿", "拉通", "啃", "开槽", "开孔", "通孔", "盲孔", "盲坑", "凹坑", "盲槽", "沉头孔", "沉孔", "方孔", "圆坑", "洞", "眼", "削", "去掉", "缺口", "缝"))
         and not is_additive_verb and not is_shell_op and not is_fillet_op and not is_chamfer_op and not is_corner_bosses
     )
     is_round_hole = (
-        any(k in clean_main for k in ("圆孔", "圆通孔", "圆形减重孔", "圆形盲坑", "圆定位盲坑", "通孔", "盲孔", "盲坑", "轴承大孔", "轴承孔", "安装孔", "固定孔", "螺丝孔", "锁紧孔", "侧锁孔", "顶杆孔", "销轴通孔", "销轴孔", "主轴孔", "油道", "浅圆坑", "圆坑", "圆洞", "安装眼"))
-        or (bool(re.search(r"直径\s*\d", clean_main)) and not any(k in clean_main for k in ("方孔", "方槽", "方形", "矩形", "底槽", "通槽", "缺口", "方柱", "方墩", "方立柱", "方疙瘩")))
+        any(k in clean_main for k in ("圆孔", "圆通孔", "圆形减重孔", "圆形减重", "圆形盲槽", "圆形盲坑", "圆沉槽", "圆槽", "圆定位盲坑", "通孔", "盲孔", "盲坑", "轴承大孔", "轴承孔", "安装孔", "固定孔", "螺丝孔", "锁紧孔", "侧锁孔", "顶杆孔", "销轴通孔", "销轴孔", "主轴孔", "油道", "浅圆坑", "圆坑", "圆洞", "安装眼"))
+        or (bool(re.search(r"(?:直径|[øØΦ])\s*\d", clean_main)) and not any(k in clean_main for k in ("方孔", "方槽", "方形", "矩形", "底槽", "通槽", "缺口", "方柱", "方墩", "方立柱", "方疙瘩")))
     )
     if is_cut_action:
         is_rect_shape = (
@@ -1006,32 +1133,39 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
     is_sphere_shape = ("球" in clean_main) and not is_dimple_cut and not is_fillet_op and not is_shell_op
 
     # Fine-grained Edge Target classification for Fillet & Chamfer
+    has_hole_ref = any(k in desc for k in ("内孔", "大孔", "小孔", "圆孔", "通孔", "盲孔", "轴孔", "孔口", "孔边", "洞口"))
     if any(k in desc for k in ("交界", "根部", "过渡圆角")):
         edge_target, edge_target_cn = "neck_junction", "轴肩/凸台交界根部圆环棱"
-    elif any(k in desc for k in ("最顶上内孔口", "顶面内孔", "上内孔口")):
+    elif any(k in desc for k in ("最顶上内孔口", "顶面内孔", "上内孔口")) or (has_hole_ref and any(k in desc for k in ("上口", "顶口", "顶面", "上缘", "最顶上"))):
         edge_target, edge_target_cn = "top_hole_edges", "顶面内孔口圆棱"
-    elif any(k in desc for k in ("最底面", "底面")) and any(k in desc for k in ("孔口", "内孔口", "轴孔")):
+    elif (any(k in desc for k in ("最底面", "底面")) and any(k in desc for k in ("孔口", "内孔口", "轴孔"))) or (has_hole_ref and any(k in desc for k in ("下口", "底口", "下缘"))):
         edge_target, edge_target_cn = "bottom_hole_edges", "底面内孔口圆棱"
     elif any(k in desc for k in ("孔口", "孔边", "内孔口", "两个内孔口", "洞口")):
         edge_target, edge_target_cn = "hole_edges", "内孔口边缘"
     elif anchors.get("target_segment_d") and any(k in desc for k in ("外面的圆端面", "端面", "那头")):
         edge_target, edge_target_cn = "end_cap_by_diam", f"Ø{anchors['target_segment_d']:g} 轴端外圆棱"
-    elif any(k in desc for k in ("大配重块", "大外圆棱", "大圆边", "四圈棱", "4圈棱")):
+    elif any(k in desc for k in ("大圆盘", "底盘外沿")) and any(k in desc for k in ("顶边", "顶面", "上边", "上缘")):
+        edge_target, edge_target_cn = "max_radius_top_circle", "大圆盘顶面外缘圆棱"
+    elif any(k in desc for k in ("大配重块", "大外圆棱", "大圆边", "四圈棱", "4圈棱")) or (
+        any(k in desc for k in ("最外圈", "外圈")) and any(k in desc for k in ("上下两", "两个端面", "上下端面", "两道圆边"))
+    ):
         edge_target, edge_target_cn = "max_radius_circles", "最外圈大外圆棱"
     elif any(k in desc for k in ("顶上的前后", "耳朵顶上的前后", "前后四条横棱", "顶面前后")):
         edge_target, edge_target_cn = "top_front_back_edges", "顶部前后水平横棱"
     elif any(k in desc for k in ("顶面左右两条", "顶上左右两条", "最顶面左右两条")):
         edge_target, edge_target_cn = "top_left_right_edges", "顶面左右两条肩棱"
-    elif any(k in desc for k in ("竖棱", "竖直大棱", "竖直拐角", "竖直大拐角", "外竖拐角", "立着的", "短竖棱", "竖边")):
+    elif any(k in desc for k in ("竖棱", "竖着的", "竖着", "立边", "外立边", "四条竖", "四条立", "竖直大棱", "竖直拐角", "竖直大拐角", "外竖拐角", "立着的", "短竖棱", "竖边")):
         edge_target, edge_target_cn = "vertical_corners", "外周立着的竖直棱边"
     elif any(k in desc for k in ("四个角", "四角", "侧棱", "拐角")):
         edge_target, edge_target_cn = "four_corners", "外周四条角棱边"
-    elif any(k in desc for k in ("全部12条", "12条外直棱", "全部", "所有")):
+    elif any(k in desc for k in ("全部12条", "12条外直棱", "所有棱", "全部外棱")):
         edge_target, edge_target_cn = "all_outer", "全部主要外棱边"
     elif any(k in desc for k in ("最顶上一圈", "最顶面外圆边", "顶面", "上边", "上面", "顶部", "上缘")):
         edge_target, edge_target_cn = "top_outer", "顶面外轮廓边线"
     elif any(k in desc for k in ("底面", "下边", "下面", "底部", "下缘")):
         edge_target, edge_target_cn = "bottom_outer", "底面外轮廓边线"
+    elif any(k in desc for k in ("全部", "所有")):
+        edge_target, edge_target_cn = "all_outer", "全部主要外棱边"
     else:
         edge_target, edge_target_cn = "smart_outer", "外轮廓棱边"
 
@@ -1406,13 +1540,21 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
 
     elif is_bolt_circle:
         start_ang = 45.0 if any(k in desc for k in ("45度", "斜对角")) else 0.0
-        op_cfg = {"op": "cut_bolt_circle", "hole_d": max(1.5, diam), "count": max(3, min(24, count)), "pcd": pcd, "axis": axis, "start_angle_deg": start_ang}
+        op_cfg = {
+            "op": "cut_bolt_circle",
+            "hole_d": max(1.5, diam),
+            "count": max(3, min(24, count)),
+            "pcd": pcd,
+            "depth": depth,
+            "axis": axis,
+            "start_angle_deg": start_ang,
+        }
         steps.append({
             "step": 1, "phase": "圆周孔系",
-            "title": f"绕中心节圆 Ø{pcd or 0:g} 均匀打 {op_cfg['count']}×Ø{op_cfg['hole_d']:g} mm 通孔",
+            "title": f"绕中心节圆 Ø{pcd or 0:g} 均匀打 {op_cfg['count']}×Ø{op_cfg['hole_d']:g} mm {'定深 ' + str(depth) + ' mm 盲孔' if depth > 0 else '通孔'}",
             "menu": "打第 1 个孔 → 特征 → 圆周阵列 360°",
             "shortcut": "等间距 360° 阵列",
-            "detail": f"在分布圆上切除第 1 个 Ø{op_cfg['hole_d']:g} 通孔，圆周均布阵列 {op_cfg['count']} 个。",
+            "detail": f"在分布圆上切除第 1 个 Ø{op_cfg['hole_d']:g} {'盲孔' if depth > 0 else '通孔'}，圆周均布阵列 {op_cfg['count']} 个。",
         })
 
     elif is_corner_holes:
@@ -1491,7 +1633,10 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
             elif any(k in desc for k in ("u型", "u形", "叉口", "从顶面正中间往下", "从顶面往下")) and (depth > 0 or "通槽" in desc):
                 open_s = "top_through_z"
                 slot_span_x = lr_wid if lr_wid > 0 else _bdim(clean_main, r"左右宽|槽宽|宽", width)
-            elif depth > 0 or any(k in desc for k in ("方坑", "方形坑", "凹坑", "盲槽", "方盲槽", "盲坑")):
+            elif (
+                depth > 0
+                or any(k in desc for k in ("方坑", "方形坑", "凹坑", "凹槽", "沉槽", "盲槽", "方盲槽", "盲坑"))
+            ) and not any(k in desc for k in ("切穿", "铣穿", "挖穿", "打穿", "贯通", "通槽", "通孔")):
                 open_s = "top_pocket"
             op_cfg = {
                 "op": "cut_rect_slot",
@@ -1580,7 +1725,7 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
             "detail": f"在目标表面居中画 {eff_l:g}×{eff_w:g} mm 矩形，向外拉伸 {eff_h:g} mm 并合并为一体。",
         })
 
-    elif any(k in clean_main for k in ("圆柱", "圆台", "圆杆", "圆棒", "圆管", "圆筒", "圆盘", "圆饼", "圆轴", "细轴", "粗轴", "轴段", "柱子", "细杆", "法兰", "轮毂", "凸台")) and not is_cut_action:
+    elif any(k in clean_main for k in ("圆柱", "圆台", "圆杆", "圆棒", "圆管", "圆筒", "圆盘", "圆饼", "圆轴", "细轴", "粗轴", "轴段", "柱子", "细杆", "法兰", "轮毂", "轴毂", "立柱", "凸台")) and not is_cut_action and not is_fillet_op and not is_chamfer_op:
         is_end_flange = any(k in clean_main for k in ("法兰", "圆饼", "圆盘"))
         eff_h = (
             _bdim(clean_main, r"往上长|往上高|往外凸出|凸出|长|高|伸出", 0.0)
@@ -1696,17 +1841,28 @@ def _diagnose_single_incremental_clause(clause: str, op_cfg: Optional[Dict[str, 
     missing: List[Dict[str, Any]] = []
     rec_label = op
 
-    hole_text = re.sub(r"(?:绕着|绕|沿着|沿|分布圆|分度圆|节圆)[^，,]*?(?:直径|半径)\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?(?:的那一圈|的分度圆|一圈)?", " ", clean_main)
-    hole_text = re.sub(r"[^，,]*?分度圆[^，,]*", " ", hole_text)
+    hole_text = re.sub(
+        r"(?:绕着?(?:正中间|中心)?|沿着?|在|按)?[^，,打钻排开均]{0,10}?(?:直径|半径|[øØΦ])\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*的?\s*(?:分度圆|分布圆|节圆|圆周|圆圈|那一圈)",
+        " ",
+        clean_main,
+    )
+    hole_text = re.sub(
+        r"(?:分度圆|分布圆|节圆)\s*(?:直径|半径)?\s*[øØΦ]?\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?",
+        " ",
+        hole_text,
+    )
     hole_text = re.sub(r"(?:并在|顺便在|再在|再从|顶面这[0-9一二三四五六七八九十两]*个孔口)[^，,]*?(?:扩|浅掏)[^，,]*", " ", hole_text)
     explicit_r = _bdim(clean_main, r"半球窝半径|球窝半径|球?半径", 0.0) or (
         _extract_number(r"(?:^|[^\u4e00-\u9fa5a-zA-Z])[rR]\s*(\d+(?:\.\d+)?)", clean_main, 0.0) if "圆角" not in clean_main else 0.0
     )
-    explicit_d = _bdim(
-        hole_text,
-        r"通孔直径|盲孔直径|内孔直径|先用直径|每个孔直径|外径|直径|孔径|大径|圆通孔|通孔|盲孔|盲坑|内孔|轴孔|主轴孔|轴承大孔|轴承孔|销轴孔|顶杆孔|侧锁孔|安装孔|螺丝孔|安装眼儿?|圆洞|浅圆坑|圆坑|洞|孔|眼儿?|圆筒|圆台轮毂|中间圆台|环台|圆柱杆|粗圆柱|圆柱|柱子|圆盘|法兰",
-        0.0,
-    ) or _extract_number(r"[øØΦdD]\s*(\d+(?:\.\d+)?)", hole_text, 0.0)
+    explicit_d = (
+        _extract_number(r"[øØΦ]\s*(\d+(?:\.\d+)?)", hole_text, 0.0)
+        or _bdim(
+            hole_text,
+            r"通孔直径|盲孔直径|内孔直径|先用直径|每个孔直径|外径|直径|孔径|大径|圆通孔|通孔|盲孔|盲坑|内孔|轴孔|主轴孔|轴承大孔|轴承孔|销轴孔|顶杆孔|侧锁孔|安装孔|螺丝孔|安装眼儿?|圆洞|浅圆坑|圆坑|洞|孔|眼儿?|圆筒|圆台轮毂|中间圆台|环台|圆柱杆|粗圆柱|圆柱|柱子|圆盘|法兰",
+            0.0,
+        )
+    )
 
     if op == "add_fillet":
         rec_label = "倒圆角特征"
@@ -1739,7 +1895,9 @@ def _diagnose_single_incremental_clause(clause: str, op_cfg: Optional[Dict[str, 
         rec_label = {"cut_hole": "打圆孔/盲孔/沉头孔", "cut_bolt_circle": "打圆周均布孔系", "cut_corner_holes": "打四角对称安装孔"}[op]
         if explicit_d <= 0 and explicit_r <= 0 and screw_m <= 0:
             missing.append({"key": "hole_d", "label": "孔的直径 Ø (mm)", "default": 10.0, "patch_template": "，直径{val}"})
-        if op == "cut_hole" and any(k in hole_text for k in ("盲孔", "盲坑", "浅圆坑", "浅平坑")) and float(op_cfg.get("depth", 0.0)) <= 0:
+        if op == "cut_bolt_circle" and float(op_cfg.get("pcd", 0.0)) <= 0 and "四个爪子" not in raw:
+            missing.append({"key": "pcd", "label": "分布圆/分度圆直径 PCD (mm)", "default": 60.0, "patch_template": "，分度圆直径{val}"})
+        if any(k in hole_text for k in ("盲孔", "盲坑", "浅圆坑", "浅平坑")) and float(op_cfg.get("depth", 0.0)) <= 0:
             missing.append({"key": "depth", "label": "盲孔/凹坑深度 (mm)", "default": 12.0, "patch_template": "，深{val}"})
         has_cb_word = any(k in raw for k in ("沉头", "台阶沉孔", "沉孔", "沉头坑"))
         if has_cb_word and screw_m <= 0:
@@ -2021,31 +2179,30 @@ def _diagnose_single_base_clause(clause: str, live_builder: Optional[Dict[str, A
             missing.append({"key": "side", "label": "正方体边长 (mm)", "default": 40.0, "patch_template": "，边长{val}"})
 
     elif kind == "cylinder":
-        strict_d_txt = re.sub(r"(?:高|厚|长)\s*(?:为|是|=|:)?\s*\d+(?:\.\d+)?\s*(?:mm|毫米|cm|厘米)?", " ", clean_main)
+        strict_d_txt = re.sub(r"(?:高|厚|长|壁厚)(?:度)?\s*(?:为|是|=|:)?\s*\d+(?:\.\d+)?\s*(?:mm|毫米|cm|厘米)?", " ", clean_main)
+        cyl_h_txt = re.sub(r"(?:壁厚|管壁|壳厚|肉厚)\s*(?:为|是|=|:)?\s*\d+(?:\.\d+)?\s*(?:mm|毫米|cm|厘米)?", " ", clean_main)
         gave_d = (
-            _bdim(strict_d_txt, r"外径|大径|底盘直径|圆盘直径|直径|半径|圆饼|圆柱|圆筒|圆管|主管|轮坯|皮带轮", 0.0) > 0
+            _bdim(strict_d_txt, r"外径|外头|大径|底盘直径|圆盘直径|直径|半径|圆饼|圆柱|圆筒|圆管|钢管|碳管|主管|轮坯|皮带轮|轮毂|转盘", 0.0) > 0
             or bool(re.search(r"[øØΦrRdD]\s*\d", strict_d_txt))
             or (xyz is not None)
         )
         gave_h = (
-            _bdim(clean_main, r"上下总厚|厚度|板厚|厚|总高|高度|柱高|管长|高|总长|长度|长", 0.0) > 0
+            _bdim(cyl_h_txt, r"上下总厚|厚度|板厚|(?<!壁)厚|总高|高度|柱高|管长|高|拉个|截成|总长|长度|长", 0.0) > 0
             or (xyz is not None)
             or (ax_dy is not None)
         )
-        if len(size_nums) == 0:
+        if not gave_d:
             missing.append({"key": "outer_d", "label": "外径/直径 Ø (mm)", "default": 40.0, "patch_template": "，直径{val}"})
-            missing.append({"key": "height", "label": "高度/厚度 H (mm)", "default": 50.0, "patch_template": "，高{val}"})
-        elif len(size_nums) == 1:
-            if gave_h and not gave_d:
-                missing.append({"key": "outer_d", "label": "外径/直径 Ø (mm)", "default": 40.0, "patch_template": "，直径{val}"})
-            elif not gave_h:
-                missing.append({"key": "height", "label": "高度/厚度 H (mm)", "default": 50.0, "patch_template": "，高{val}"})
-        if (not has_follow_ups) and any(k in clean_main for k in ("圆管", "空心管", "空心圆柱", "套筒")) and _bdim(raw, r"内径|内孔|壁厚|管壁|留", 0.0) <= 0 and len(size_nums) < 3:
-            missing.append({"key": "inner_d", "label": "圆管内径 Ø (mm)", "default": 24.0, "patch_template": "，内径{val}"})
+        if not gave_h:
+            missing.append({"key": "height", "label": "高度/长度 H (mm)", "default": 50.0, "patch_template": "，长{val}"})
+        if (not has_follow_ups) and any(k in clean_main for k in ("圆管", "钢管", "碳管", "铝管", "铜管", "空心管", "空心圆柱", "套筒")) and (
+            _bdim(raw, r"内径|内孔|里头|壁厚|管壁|留", 0.0) <= 0 and not re.search(r"内孔\s*[øØΦ]?\s*\d", raw)
+        ) and len(size_nums) < 3:
+            missing.append({"key": "inner_d", "label": "圆管内径或壁厚 (mm)", "default": 24.0, "patch_template": "，内径{val}"})
 
     elif kind in ("plate", "hollow_box"):
         has_xyz3 = (xyz is not None and xyz[2] is not None)
-        has_xyz2 = (xyz is not None)
+        has_xyz2 = (xyz is not None) or bool(re.search(r"\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*见方", clean_main))
         gave_l = has_xyz2 or (ax_dx is not None) or ("正方" in clean_main and len(size_nums) >= 1) or (_bdim(clean_main, r"左右长|左右宽|总长|长度|长|边长", 0.0) > 0)
         gave_w = has_xyz2 or (ax_dz is not None) or ("正方" in clean_main and len(size_nums) >= 1) or (_bdim(clean_main, r"前后宽|前后厚|前后长|总宽|宽度|宽", 0.0) > 0)
         gave_t = has_xyz3 or (ax_dy is not None) or (_bdim(base_thick_src, r"上下总厚|板厚|厚度|厚", 0.0) > 0) or (_bdim(clean_main, r"上下高|总高|高度|高", 0.0) > 0)
@@ -2064,7 +2221,11 @@ def _diagnose_single_base_clause(clause: str, live_builder: Optional[Dict[str, A
             missing.append({"key": "bottom_r", "label": "底面半径 R1 (mm)", "default": 25.0, "patch_template": "，底面半径{val}"})
         if _bdim(clean_main, r"锥高|竖直高|总高|高度|高", 0.0) <= 0:
             missing.append({"key": "height", "label": "圆锥/圆台高度 H (mm)", "default": 50.0, "patch_template": "，高{val}"})
-        if "圆台" in clean_main and _bdim(raw, r"底下小口外径|小口外径|上底直径|顶面直径|顶径|小径|上口直径|上底半径|顶半径|小口半径", 0.0) <= 0:
+        has_top_d = (
+            _bdim(raw, r"底下小口外径|小口外径|顶上小圆直径|顶上小圆|上底直径|顶面直径|顶径|小径|上口直径|上底半径|顶半径|小口半径", 0.0) > 0
+            or bool(re.search(r"(?:顶上|上底|小圆|小口)[^，,]*?[øØΦ]\s*\d", raw))
+        )
+        if "圆台" in clean_main and not has_top_d:
             missing.append({"key": "top_r", "label": "圆台顶面小半径 R2 (mm)", "default": 12.0, "patch_template": "，上底半径{val}"})
 
     elif kind == "torus":
@@ -2076,7 +2237,7 @@ def _diagnose_single_base_clause(clause: str, live_builder: Optional[Dict[str, A
     elif kind == "gear":
         if _bdim(raw, r"齿数|个齿|齿", 0.0) <= 0:
             missing.append({"key": "teeth", "label": "直齿轮齿数 z", "default": 20, "patch_template": "，{val}个齿"})
-        if _bdim(raw, r"模数|m=", 0.0) <= 0:
+        if _bdim(raw, r"模数|模|m=", 0.0) <= 0:
             missing.append({"key": "module", "label": "齿轮模数 m (mm)", "default": 3.0, "patch_template": "，模数{val}"})
         if _bdim(raw, r"齿宽厚|齿宽|厚度|厚", 0.0) <= 0:
             missing.append({"key": "height", "label": "齿轮齿宽厚度 (mm)", "default": 14.0, "patch_template": "，齿宽厚{val}"})
@@ -2089,14 +2250,15 @@ def _diagnose_single_base_clause(clause: str, live_builder: Optional[Dict[str, A
 
     elif kind in ("l_bracket", "u_channel", "t_bracket"):
         has_xyz3 = (xyz is not None and xyz[2] is not None)
+        has_two_legs = bool(re.search(r"两边(?:外)?(?:尺寸|长|边长)?(?:分别)?(?:都是|各是|是|为)?\s*\d", raw))
         if not has_xyz3:
-            if (ax_dx is None and ax_dz is None) and _bdim(raw, r"前后长|总长|长度|长", 0.0) <= 0:
+            if not has_two_legs and (ax_dx is None and ax_dz is None) and _bdim(raw, r"底边长|往里拉伸|拉伸|拉个|前后长|总长|长度|长", 0.0) <= 0:
                 missing.append({"key": "length", "label": "底长 L (mm)", "default": 70.0, "patch_template": "，长{val}"})
-            if (ax_dx is None) and _bdim(raw, r"左右宽|总宽|宽度|宽", 0.0) <= 0:
+            if (ax_dx is None) and _bdim(raw, r"横梁宽|外宽|左右宽|总宽|宽度|宽", 0.0) <= 0:
                 missing.append({"key": "width", "label": "宽度 W (mm)", "default": 50.0, "patch_template": "，宽{val}"})
-            if _bdim(raw, r"竖板高|往上立起一块高|总高|高度|高", 0.0) <= 0:
+            if not has_two_legs and _bdim(raw, r"立起来那面高|立边外高|立边高|竖板高|往上立起一块高|总高|高度|高", 0.0) <= 0:
                 missing.append({"key": "height", "label": "总高度 H (mm)", "default": 55.0, "patch_template": "，高{val}"})
-            if _bdim(raw, r"板厚|壁厚|厚度|厚", 0.0) <= 0:
+            if _bdim(raw, r"板壁厚|槽壁厚|板厚|壁厚|厚度|厚", 0.0) <= 0:
                 missing.append({"key": "thickness", "label": "板材壁厚 T (mm)", "default": 6.0, "patch_template": "，厚{val}"})
 
     elif kind == "flange":
@@ -2269,16 +2431,26 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
     ax_dx, ax_dz, ax_dy = _extract_explicit_axis_dims(clean_main)
 
     side_len = _bdim(clean_main, r"边长|棱长|正方体|立方体|正方块", first_num)
+    m_sq = re.search(r"(\d+(?:\.\d+)?)\s*(?:毫米|mm)?\s*见方", clean_main)
+    sq_val = float(m_sq.group(1)) if m_sq else 0.0
     base_thick_src = re.sub(r"(?:前后|左右)\s*(?:也是)?\s*(?:厚\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:毫米|mm)?厚)", " ", clean_main)
-    length = ax_dx if ax_dx else (xyz[0] if xyz else _bdim(clean_main, r"总长|拉一段长|长度|长", 80.0))
-    width = ax_dz if ax_dz else (xyz[1] if xyz else _bdim(clean_main, r"总宽|宽度|宽|对边宽|对边", 50.0))
-    thickness = (xyz[2] if (xyz and xyz[2] is not None) else 0.0) or _bdim(base_thick_src, r"齿宽厚|齿宽|上下总厚|底厚|板厚|厚度|厚", 8.0)
-    height = ax_dy if ax_dy else ((xyz[2] if (xyz and xyz[2] is not None) else 0.0) or _bdim(clean_main, r"截面总高|竖直高|上下高|总高|竖板高|柱高|锥高|管长|高度|高", 45.0))
+    length = sq_val if sq_val > 0 else (ax_dx if ax_dx else (xyz[0] if xyz else _bdim(clean_main, r"往里拉伸|拉伸|拉个|截成|底边长|总长|拉一段长|长度|长", 80.0)))
+    width = sq_val if sq_val > 0 else (ax_dz if ax_dz else (xyz[1] if xyz else _bdim(clean_main, r"横梁宽|翼缘宽|翼板宽|外宽|总宽|宽度|宽|对边宽|对边", 50.0)))
+    thickness = (xyz[2] if (xyz and xyz[2] is not None) else 0.0) or _bdim(base_thick_src, r"齿宽厚|齿宽|上下总厚|底厚|板壁厚|槽壁厚|板厚|厚度|厚", 8.0)
+    height = ax_dy if ax_dy else ((xyz[2] if (xyz and xyz[2] is not None) else 0.0) or _bdim(clean_main, r"立起来那面高|立边外高|立边高|截面总高|竖直高|上下高|总高|竖板高|柱高|锥高|管长|高度|高", 45.0))
+
+    m_two_legs = re.search(
+        r"两边(?:外)?(?:尺寸|长|边长)?(?:分别)?(?:都是|各是|是|为)?\s*(\d+(?:\.\d+)?)(?:\s*(?:毫米|mm)?\s*(?:和|与|、|\*)\s*(\d+(?:\.\d+)?))?",
+        desc,
+    )
+    if m_two_legs:
+        length = float(m_two_legs.group(1))
+        height = float(m_two_legs.group(2) or m_two_legs.group(1))
 
     explicit_r = _bdim(clean_main, r"球?半径", 0.0)
     if explicit_r <= 0 and "圆角" not in clean_main:
         explicit_r = _extract_number(r"(?:^|[^\u4e00-\u9fa5a-zA-Z])[rR]\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
-    explicit_d = _bdim(clean_main, r"顶上大口外径|大口外径|底面直径|下底直径|底盘直径|圆盘直径|外径|大径|底径|直径|球径|圆饼|圆柱|圆筒|圆管|主管|轮坯|皮带轮", 0.0)
+    explicit_d = _bdim(clean_main, r"大圆盘外径|顶上大口外径|大口外径|上口外径|底下大圆直径|底面直径|下底直径|底盘直径|圆盘直径|外径|外头|大径|底径|直径|球径|圆饼|圆柱|圆筒|圆管|主管|轮坯|皮带轮", 0.0)
     if explicit_d <= 0:
         explicit_d = _extract_number(r"[øØΦ]\s*(\d+(?:\.\d+)?)", clean_main, 0.0)
 
@@ -2292,15 +2464,23 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
         outer_d = first_num if all_nums else 60.0
         radius = outer_d / 2.0
 
-    top_d = _bdim(desc, r"底下小口外径|小口外径|上底直径|顶面直径|顶径|小径|上口直径", 0.0)
+    top_d = _bdim(desc, r"底下小口外径|小口外径|顶上小圆直径|顶上小圆|上底直径|顶面直径|顶径|小径|上口直径", 0.0)
+    if top_d <= 0:
+        m_top_phi = re.search(r"(?:顶上|上底|小圆|小口)[^，,]{0,8}?[øØΦ]\s*(\d+(?:\.\d+)?)", desc)
+        if m_top_phi:
+            top_d = float(m_top_phi.group(1))
     top_r = _bdim(desc, r"上底半径|顶半径|小口半径", 0.0)
     if top_r > 0 and top_d <= 0:
         top_d = top_r * 2.0
 
-    boss_d = _bdim(clean_main, r"凸起外径|凸台直径|中段直径", round(outer_d * 0.52, 1))
+    boss_d = _bdim(clean_main, r"同心凸台|中心凸台|凸起外径|凸台直径|中段直径", round(outer_d * 0.52, 1))
     inner_r = _bdim(clean_main, r"内半径", 0.0)
-    inner_d = _bdim(clean_main, r"内径|内孔|轴孔|中心孔|通孔直径", inner_r * 2.0)
-    wall_t = _bdim(desc, r"壁厚都统一留|壁厚统一留|壁厚|壳厚|管壁|留", 0.0)
+    inner_d = _bdim(clean_main, r"里头内孔|内径|内孔|轴孔|中心孔|通孔直径", inner_r * 2.0)
+    if inner_d <= 0:
+        m_bore_keep = re.search(r"(?:留个|正中间|中心|里头)[^，,]{0,10}?[øØΦ]\s*(\d+(?:\.\d+)?)\s*(?:的)?(?:通孔|内孔|轴孔)?", clean_main)
+        if m_bore_keep:
+            inner_d = float(m_bore_keep.group(1))
+    wall_t = _bdim(desc, r"整体壁厚|壁厚都统一留|壁厚统一留|槽壁厚|壁厚|壳厚|管壁|留", 0.0)
     fillet_r = _bdim(desc, r"圆角", 3.0)
     chamfer_c = _bdim(clean_main, r"倒角|斜角", 1.0)
 
@@ -2310,12 +2490,12 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
     hole_count = int(hole_cnt_m.group(1)) if hole_cnt_m else (6 if ("均布" in desc or "一圈" in desc) else 4)
 
     # Archetype classification (specific shapes first!)
-    is_gear = any(k in desc for k in ("齿轮", "直齿轮", "齿盘"))
+    is_gear = any(k in desc for k in ("齿轮", "直齿轮", "正齿轮", "小直齿", "大直齿", "齿盘")) or ("直齿" in desc and "锥" not in desc)
     is_star = any(k in desc for k in ("五角星", "六角星", "星形"))
     is_dumbbell = any(k in desc for k in ("哑铃", "两头大中间细", "葫芦"))
     is_link_arm = any(k in desc for k in ("连杆", "摇臂", "曲柄", "两头大圆", "两头圆")) and not is_dumbbell
     is_shaft = any(k in desc for k in ("阶梯轴", "传动轴", "阶梯圆轴", "中间粗两头细")) and not is_gear and "定位轴肩" not in desc and "端盖" not in desc and "法兰" not in desc
-    is_sphere = any(k in clean_main for k in ("球", "半球", "球体", "圆球", "球壳")) and "球窝" not in clean_main
+    is_sphere = any(k in clean_main for k in ("球", "半球", "球体", "圆球", "球壳", "钢珠", "珠子", "圆珠")) and "球窝" not in clean_main
     is_torus = any(k in clean_main for k in ("圆环", "甜甜圈", "o型圈", "o形圈", "胶圈", "环体")) and "法兰" not in clean_main
     is_funnel = "漏斗" in desc
     is_cone = any(k in clean_main for k in ("圆锥", "圆台", "锥体", "锥形", "喇叭")) or is_funnel
@@ -2327,23 +2507,33 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
     is_trapezoid = any(k in clean_main for k in ("梯形", "燕尾块")) and "燕尾槽" not in clean_main
     is_wedge = any(k in clean_main for k in ("楔形", "斜坡块", "三角块", "直角三角")) and "加强筋" not in clean_main
     is_semi_cyl = any(k in clean_main for k in ("半圆柱", "拱门", "拱形", "d型轴"))
-    is_u_channel = any(k in low for k in ("u型", "u形", "凹槽", "槽钢", "c型槽")) and "叉头" not in clean_main and "通槽" not in clean_main
+    is_u_channel = any(k in low for k in ("u型", "u形", "凹槽", "槽钢", "铝槽", "c型槽")) and "叉头" not in clean_main and "通槽" not in clean_main
     is_t_bracket = (
-        any(k in low for k in ("t型", "t形", "丁字"))
+        any(k in low for k in ("t型", "t形", "t字", "丁字"))
         and "t槽" not in low
         and not any(k in clean_main for k in ("底下是一块", "底下先铺", "底板"))
     )
-    is_l_bracket = any(k in low for k in ("l型", "l形", "直角支架", "角码", "角铁")) or ("支架" in clean_main and "竖板" in desc)
+    is_l_bracket = any(k in low for k in ("l型", "l形", "直角l", "直角支架", "直角铝件", "角码", "角铁")) or ("支架" in clean_main and "竖板" in desc)
     is_flange = (
         (any(k in clean_main for k in ("法兰", "法兰盘", "端盖", "带底盘轴套")) or ("轴套" in clean_main and "底盘" in clean_main))
         and not is_cross and not is_funnel and not is_polygon
         and not (has_follow_ups and any(k in clean_main for k in ("圆饼", "圆盘", "大圆法兰底盘", "圆柱", "圆筒", "主管")))
     )
-    is_cylinder = (
-        any(k in clean_main for k in ("圆柱", "圆棒", "圆杆", "圆棍", "柱子", "圆盘", "圆饼", "大圆法兰底盘", "圆管", "管子", "主管", "空心管", "套筒", "圆筒", "直管", "轮坯", "皮带轮", "带轮", "工作台", "转台", "定位轴肩"))
-        and not is_flange and not is_sweep and not is_shaft and not is_dumbbell and not is_link_arm
+    has_rect_lw = (xyz is not None) or sq_val > 0 or (
+        _bdim(clean_main, r"长度|长", 0.0) > 0 and _bdim(clean_main, r"宽度|宽", 0.0) > 0
     )
-    is_shell_box = any(k in clean_main for k in ("外壳", "盒子", "收纳盒", "壳体", "防护壳")) and not is_sphere and not is_cylinder and not has_follow_ups
+    is_cylinder = (
+        (
+            any(k in clean_main for k in ("圆柱", "圆棒", "圆杆", "圆棍", "柱子", "圆盘", "圆饼", "圆形", "大圆法兰底盘", "圆管", "钢管", "碳管", "铝管", "铜管", "管子", "主管", "空心管", "套筒", "轴套", "圆筒", "直管", "轮坯", "轮毂", "皮带轮", "带轮", "工作台", "转台", "转盘", "定位轴肩"))
+            or (explicit_d > 0 and not has_rect_lw and not is_cone and not is_sphere and not is_torus and not is_polygon and not is_star and not is_semi_cyl)
+        )
+        and not is_flange and not is_sweep and not is_shaft and not is_dumbbell and not is_link_arm and not is_gear
+    )
+    is_shell_box = (
+        any(k in clean_main for k in ("外壳", "盒子", "收纳盒", "壳体", "防护壳"))
+        and not any(k in clean_main for k in ("实心", "毛坯", "壳体块", "盒子块"))
+        and not is_sphere and not is_cylinder and not has_follow_ups
+    )
     is_rect_plate = (
         any(k in clean_main for k in ("板", "底座", "方块", "方铁块", "方柱", "长方体", "台子", "叉头", "毛坯", "夹持座", "滑块", "散热器", "阀块", "分流块", "盒盖", "外壳", "盒子", "块"))
         or (xyz is not None)
@@ -2357,8 +2547,8 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
 
     if is_gear:
         teeth = int(max(6, min(100, _bdim(clean_main, r"齿数|个齿|齿", 18.0))))
-        mod = max(0.8, _bdim(clean_main, r"模数|m=", 3.0))
-        g_thick = max(3.0, _bdim(clean_main, r"齿宽厚|齿宽|厚度|厚", thickness if re.search(r"厚\s*\d", clean_main) else 14.0))
+        mod = max(0.8, _bdim(clean_main, r"模数|模|m=", 3.0))
+        g_thick = max(3.0, _bdim(clean_main, r"齿宽厚|齿宽|厚度|厚", thickness if _HAS_THICK_RE.search(clean_main) else 14.0))
         # Only cut default bore inside gear if clause 0 itself asked for a bore (otherwise follow-up hubs/bore clauses do it cleanly!)
         g_bore = inner_d if inner_d > 0 else (round(mod * teeth * 0.25, 1) if not has_follow_ups else 0.0)
         pitch_d = mod * teeth
@@ -2375,13 +2565,17 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
 
     elif is_funnel:
         top_od = max(24.0, _bdim(desc, r"顶上大口外径|大口外径|上口外径|大口直径|上口直径|外径", outer_d))
-        bot_od = max(8.0, _bdim(desc, r"底下小口外径|小口外径|下口外径|小口直径|下口直径", round(top_od * 0.25, 1)))
-        cone_h = max(12.0, _bdim(desc, r"锥斗这段竖直高|锥斗竖直高|锥斗高|竖直高|锥高|高", height))
+        bot_od = _bdim(desc, r"底下小口外径|小口外径|出料细管外径|细管外径|出料管外径|下口外径|小口直径|下口直径", 0.0)
+        if bot_od <= 0:
+            m_bot_f = re.search(r"(?:底下|下口|小口|细管|出料管)[^，,]*?(?:外径|直径|[øØΦ])\s*(\d+(?:\.\d+)?)", desc)
+            bot_od = float(m_bot_f.group(1)) if m_bot_f else round(top_od * 0.25, 1)
+        bot_od = max(8.0, bot_od)
+        cone_h = max(12.0, _bdim(desc, r"锥斗那段高|锥斗这段竖直高|锥斗竖直高|锥斗高|竖直高|锥高|高", height))
         m_flg = re.search(r"(?:往外翻出|翻出一圈|平法兰边)[^，,]*?外径\s*(\d+(?:\.\d+)?)[^，,]*?厚\s*(\d+(?:\.\d+)?)", desc)
         flange_od = float(m_flg.group(1)) if m_flg else _bdim(desc, r"翻边外径|法兰外径", 0.0)
         flange_t = float(m_flg.group(2)) if m_flg else _bdim(desc, r"翻边厚|法兰厚", 4.0 if flange_od > 0 else 0.0)
-        m_spt = re.search(r"(?:往下接|出料管|直管).*?(?:长|高)\s*(\d+(?:\.\d+)?)", desc)
-        spout_l = float(m_spt.group(1)) if m_spt else _bdim(desc, r"出料管长|直管长", 0.0)
+        m_spt = re.search(r"(?:往下接|出料细管|出料管|细管|直管)[^，,]*?(?:长|高)\s*(\d+(?:\.\d+)?)", desc)
+        spout_l = float(m_spt.group(1)) if m_spt else _bdim(desc, r"出料管长|细管长|直管长", 0.0)
         f_wall = max(1.0, wall_t if wall_t > 0 else 2.5)
         steps.append({
             "step": 2, "phase": "薄壁漏斗回转",
@@ -2404,9 +2598,9 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
         height = cone_h + spout_l
 
     elif is_dumbbell:
-        m_mid = re.search(r"(?:中间|握把)[^，,]*?直径\s*(\d+(?:\.\d+)?)[^，,]*?长\s*(\d+(?:\.\d+)?)", desc)
-        m_end = re.search(r"(?:两头|两端|配重块)[^，,]*?直径\s*(\d+(?:\.\d+)?)[^，,]*?(?:厚|长)\s*(\d+(?:\.\d+)?)", desc)
-        mid_d = float(m_mid.group(1)) if m_mid else _bdim(desc, r"中间直径|握把直径|细杆直径|杆径|小径", 24.0)
+        m_mid = re.search(r"(?:中间|握把)[^，,]*?(?:直径|[øØΦ])\s*(\d+(?:\.\d+)?)[^，,]*?长\s*(\d+(?:\.\d+)?)", desc)
+        m_end = re.search(r"(?:两头|两端|配重块)[^，,]*?(?:直径|[øØΦ])\s*(\d+(?:\.\d+)?)[^，,]*?(?:厚|长)\s*(\d+(?:\.\d+)?)", desc)
+        mid_d = float(m_mid.group(1)) if m_mid else _bdim(desc, r"中间直径|握把直径|圆杆|细杆直径|杆径|小径", 24.0)
         mid_l = float(m_mid.group(2)) if m_mid else _bdim(desc, r"握把长|中间长", 0.0)
         end_d = float(m_end.group(1)) if m_end else max(mid_d * 1.5, _bdim(desc, r"配重块直径|两头直径|大头直径|大径|外径|直径", 60.0))
         end_l = float(m_end.group(2)) if m_end else _bdim(desc, r"配重块厚|两头厚", 0.0)
@@ -2457,9 +2651,9 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
         height = h_boss
 
     elif is_cross:
-        arm_l = _bdim(desc, r"两条长|横竖长|总长|长", length if length > 30 else 120.0)
-        arm_w = _bdim(desc, r"宽", width if width < arm_l else round(arm_l * 0.38, 1))
-        arm_t = _bdim(clean_main, r"厚|高", thickness)
+        arm_l = _bdim(desc, r"总跨度|跨度|臂展|两条长|横竖长|总长|长", length if length > 30 else 120.0)
+        arm_w = _bdim(desc, r"臂宽|宽", width if width < arm_l else round(arm_l * 0.38, 1))
+        arm_t = _bdim(clean_main, r"板厚|厚|高", thickness)
         c_fil = _bdim(desc, r"八个直角全倒|直角全倒|圆角", 0.0)
         if c_fil <= 0:
             m_cf = re.search(r"直角.*?[rR]\s*(\d+(?:\.\d+)?)", desc)
@@ -2476,12 +2670,13 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
         length, width, height = arm_l, arm_l, arm_t
 
     elif is_h_beam:
-        beam_l = _bdim(clean_main, r"拉一段长|总长|梁长|长度|长", length if length > 30 else 140.0)
+        beam_l = _bdim(desc, r"拉一段长|总长|梁长|长度|长", length if length > 30 else 140.0)
         tot_h = _bdim(desc, r"截面总高|总高|高", height if height > 20 else 80.0)
-        m_fw = re.search(r"翼板(?:都是|各是|为)?\s*宽\s*(\d+(?:\.\d+)?)\s*[,，、 ]*厚\s*(\d+(?:\.\d+)?)", desc)
-        flange_w = float(m_fw.group(1)) if m_fw else _bdim(desc, r"翼板宽|横翼板宽|宽", width if width > 15 else 60.0)
-        flange_t = float(m_fw.group(2)) if m_fw else _bdim(desc, r"翼板厚|横翼板厚", 12.0)
-        web_t = _bdim(desc, r"腹板厚|竖板厚", 10.0)
+        m_fw = re.search(r"翼(?:板|缘)(?:都是|各是|为)?\s*宽\s*(\d+(?:\.\d+)?)\s*[,，、 ]*厚\s*(\d+(?:\.\d+)?)", desc)
+        m_both_t = re.search(r"(?:腹板和翼缘|翼缘和腹板|腹板与翼板)[^，,\d]{0,10}(\d+(?:\.\d+)?)", desc)
+        flange_w = float(m_fw.group(1)) if m_fw else _bdim(desc, r"翼缘宽|翼板宽|横翼板宽|宽", width if width > 15 else 60.0)
+        flange_t = float(m_both_t.group(1)) if m_both_t else (float(m_fw.group(2)) if m_fw else _bdim(desc, r"翼缘厚|翼板厚|横翼板厚", 12.0))
+        web_t = float(m_both_t.group(1)) if m_both_t else _bdim(desc, r"腹板厚|竖板厚", 10.0)
         steps.append({
             "step": 2, "phase": "工字钢主梁",
             "title": f"绘制对称工字形 12 顶点截面并对称拉伸（长 {beam_l:g} · 高 {tot_h:g} · 翼板 {flange_w:g}×{flange_t:g} · 腹板厚 {web_t:g} mm）",
@@ -2541,7 +2736,8 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
     elif is_cone:
         r_bot = max(4.0, radius)
         r_top = max(0.0, top_d / 2.0) if ("圆台" in clean_main or top_d > 0) else 0.0
-        h_cone = max(8.0, height if re.search(r"高\s*\d", clean_main) else r_bot * 1.4)
+        gave_cone_h = _bdim(clean_main, r"锥高|竖直高|总高|高度|高", 0.0)
+        h_cone = max(8.0, gave_cone_h if gave_cone_h > 0 else r_bot * 1.4)
         c_wall = wall_t if (has_hollow and wall_t > 0) else 0.0
         steps.append({
             "step": 2, "phase": "回转锥台",
@@ -2582,14 +2778,19 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
 
     elif is_cylinder:
         d_out = max(6.0, outer_d)
-        if ("圆盘" in clean_main or "圆饼" in clean_main or "底盘" in clean_main or "轮坯" in clean_main or "皮带轮" in clean_main or "工作台" in clean_main or "转台" in clean_main) and _HAS_THICK_RE.search(base_thick_src):
-            h_cyl = thickness
-        elif re.search(r"长\s*\d", clean_main) and not re.search(r"高\s*\d", clean_main):
-            h_cyl = length
+        gave_cyl_l = _bdim(clean_main, r"拉个|截成|管长|总长|长度|长", 0.0)
+        gave_cyl_h = _bdim(clean_main, r"总高|柱高|高度|高", 0.0)
+        gave_cyl_t = _bdim(base_thick_src, r"上下总厚|板厚|厚度|厚", 0.0)
+        if gave_cyl_t > 0 and gave_cyl_h <= 0 and gave_cyl_l <= 0:
+            h_cyl = gave_cyl_t
+        elif ("圆盘" in clean_main or "圆饼" in clean_main or "底盘" in clean_main or "底座" in clean_main or "轮坯" in clean_main or "轮毂" in clean_main or "皮带轮" in clean_main or "工作台" in clean_main or "转台" in clean_main or "转盘" in clean_main) and gave_cyl_t > 0:
+            h_cyl = gave_cyl_t
+        elif gave_cyl_l > 0 and gave_cyl_h <= 0:
+            h_cyl = gave_cyl_l
         else:
-            h_cyl = height
+            h_cyl = gave_cyl_h if gave_cyl_h > 0 else height
         h_cyl = max(3.0, h_cyl)
-        d_in = inner_d if (0 < inner_d < d_out) else (d_out - 2.0 * wall_t if (0 < wall_t < d_out / 2.0) else (round(d_out * 0.6, 1) if ("圆管" in clean_main or "空心管" in clean_main) else 0.0))
+        d_in = inner_d if (0 < inner_d < d_out) else (d_out - 2.0 * wall_t if (0 < wall_t < d_out / 2.0) else (round(d_out * 0.6, 1) if any(k in clean_main for k in ("圆管", "钢管", "碳管", "空心管")) else 0.0))
         steps.append({
             "step": 2, "phase": "圆柱/圆盘基体",
             "title": f"以原点拉伸{'空心圆管' if d_in > 0 else '圆柱/圆盘'}（外径 Ø{d_out:g}" + (f" · 内径 Ø{d_in:g}" if d_in > 0 else "") + f" · 厚/高 {h_cyl:g} mm）",
@@ -2640,21 +2841,44 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
         live_builder = {"kind": "swept_pipe", "pipe_od": pipe_od, "bend_r": bend_r, "wall": p_wall}
 
     elif is_shaft:
-        total_l = max(40.0, _bdim(desc, r"总长|长", 85.0))
-        d_mid = max(12.0, boss_d if "中段" in desc else _bdim(desc, r"中间直径|粗径|大径", 22.0))
-        d_end = max(6.0, _bdim(desc, r"左段直径|两端直径|轴端直径|小径", round(d_mid * 0.65, 1)))
+        m_asym = re.search(
+            r"左(?:头|段|端)[^，,\d]*(?:直径|[øØΦ])?\s*(\d+(?:\.\d+)?)[^，,\d]*长\s*(\d+(?:\.\d+)?).*?"
+            r"中(?:间|段)[^，,\d]*(?:直径|[øØΦ])?\s*(\d+(?:\.\d+)?)[^，,\d]*长\s*(\d+(?:\.\d+)?).*?"
+            r"右(?:头|段|端)[^，,\d]*(?:直径|[øØΦ])?\s*(\d+(?:\.\d+)?)[^，,\d]*长\s*(\d+(?:\.\d+)?)",
+            desc,
+        )
+        m_sym_ends = re.search(
+            r"两(?:头|端)[^，,\d]*(?:直径|[øØΦ])?\s*(\d+(?:\.\d+)?)[^，,\d]*长\s*(\d+(?:\.\d+)?).*?"
+            r"中(?:间|段)[^，,\d]*(?:直径|[øØΦ])?\s*(\d+(?:\.\d+)?)[^，,\d]*长\s*(\d+(?:\.\d+)?)",
+            desc,
+        )
+        segs_cfg = None
+        if m_asym:
+            d1, l1, d2, l2, d3, l3 = [float(m_asym.group(i)) for i in range(1, 7)]
+            segs_cfg = [{"diameter": d1, "length": l1}, {"diameter": d2, "length": l2}, {"diameter": d3, "length": l3}]
+            total_l, d_mid, d_end = l1 + l2 + l3, d2, min(d1, d3)
+        elif m_sym_ends:
+            de, le, dm, lm = [float(m_sym_ends.group(i)) for i in range(1, 5)]
+            segs_cfg = [{"diameter": de, "length": le}, {"diameter": dm, "length": lm}, {"diameter": de, "length": le}]
+            total_l, d_mid, d_end = 2.0 * le + lm, dm, de
+        else:
+            total_l = max(40.0, _bdim(desc, r"总长|长", 85.0))
+            d_mid = max(12.0, boss_d if "中段" in desc else _bdim(desc, r"中间直径|粗径|大径", 22.0))
+            d_end = max(6.0, _bdim(desc, r"左段直径|两端直径|轴端直径|小径", round(d_mid * 0.65, 1)))
         steps.append({
             "step": 2, "phase": "阶梯回转轴",
-            "title": f"旋转生成阶梯圆轴（总长 {total_l:g} · 中段 Ø{d_mid:g} · 两端 Ø{d_end:g} mm）",
+            "title": f"旋转生成阶梯圆轴（总长 {total_l:g} · 中段 Ø{d_mid:g} · 轴颈 Ø{d_end:g} mm）",
             "menu": "前视基准面画中心线 + 上半阶梯折线 → 旋转凸台 360°",
             "shortcut": "一次旋转三段轴",
             "detail": "只画上半边阶梯轮廓绕中心轴旋转 360° 一次成型。",
         })
         live_builder = {"kind": "step_shaft", "total_length": total_l, "end_d": d_end, "mid_d": d_mid}
+        if segs_cfg:
+            live_builder["segments"] = segs_cfg
 
     elif is_u_channel or is_t_bracket:
         kind_ut = "u_channel" if is_u_channel else "t_bracket"
-        t_wall = _bdim(clean_main, r"板厚|壁厚|厚度|厚", min(thickness, 12.0))
+        t_wall = _bdim(clean_main, r"槽壁厚|板壁厚|板厚|壁厚|厚度|厚", min(thickness, 12.0))
         steps.append({
             "step": 2, "phase": "型材基体",
             "title": f"绘制 {'U型槽' if is_u_channel else 'T型'} 闭合截面并对称拉伸（{length:g}×{width:g}×高{height:g} mm）",
@@ -2665,23 +2889,28 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
         live_builder = {"kind": kind_ut, "length": length, "width": width, "height": max(16.0, height), "thickness": min(t_wall, 18.0)}
 
     elif is_flange:
+        m_fboss = re.search(r"(?:同心凸台|中心凸台|凸台)[^，,\d]*(?:外径|直径|[øØΦ])?\s*(\d+(?:\.\d+)?)", desc)
+        eff_boss_d = float(m_fboss.group(1)) if m_fboss else boss_d
+        boss_proj = _bdim(desc, r"凸起|凸出|凸台高", 0.0)
+        eff_tot_h = (thickness + boss_proj) if boss_proj > 0 else max(thickness + 6.0, height)
         eff_bore = inner_d if inner_d > 0 else (0.0 if has_follow_ups else 20.0)
-        eff_h_cnt = 0 if has_follow_ups else max(3, min(12, hole_count))
+        wants_perim_holes = any(k in clean_main for k in ("均布", "一圈", "安装孔", "螺丝孔", "分度圆", "节圆"))
+        eff_h_cnt = max(3, min(12, hole_count)) if (wants_perim_holes and not has_follow_ups) else 0
         steps.append({
             "step": 2, "phase": "法兰/端盖基体",
-            "title": f"同心拉伸法兰盘 Ø{outer_d:g}×{thickness:g} 与中心凸台 Ø{boss_d:g}（总高 {max(thickness+6, height):g} mm）",
+            "title": f"同心拉伸法兰盘 Ø{outer_d:g}×{thickness:g} 与中心凸台 Ø{eff_boss_d:g}（总高 {eff_tot_h:g} mm）",
             "menu": "上视基准面同心分步拉伸",
             "shortcut": "同心原点定轴",
-            "detail": f"以原点先后拉伸法兰外盘 Ø{outer_d:g} 与凸台 Ø{boss_d:g}。",
+            "detail": f"以原点先后拉伸法兰外盘 Ø{outer_d:g} 与凸台 Ø{eff_boss_d:g}。",
         })
         live_builder = {
             "kind": "flange",
             "flange_od": outer_d,
             "flange_t": thickness,
-            "boss_od": boss_d,
-            "total_h": max(thickness + 6.0, height),
-            "bore_id": min(eff_bore, boss_d - 4.0) if eff_bore > 0 else 0.0,
-            "hole_d": 0.0 if has_follow_ups else round(screw_m + 0.5, 1),
+            "boss_od": eff_boss_d,
+            "total_h": eff_tot_h,
+            "bore_id": min(eff_bore, eff_boss_d - 4.0) if eff_bore > 0 else 0.0,
+            "hole_d": round(screw_m + 0.5, 1) if eff_h_cnt > 0 else 0.0,
             "hole_count": eff_h_cnt,
         }
 
@@ -3103,6 +3332,46 @@ SW_FEATURE_CATALOG: List[Dict[str, Any]] = [
         "aliases": "刷新模型 重算质量 破面残影 红绿灯重建",
         "summary": "Ctrl+B 只重建刚改动过的特征，而 Ctrl+Q 会从特征树第 1 步开始全部彻底重算一遍，交作业与发图前必按一次！",
         "tip": "按完 Ctrl+Q 如果没有跳红叉，才说明整个特征树真正 100% 健康稳固。",
+    },
+    {
+        "id": "fully_define_sketch",
+        "name": "草图完全定义（草图线条全是蓝色能随便拽，怎么变黑锁死？）",
+        "category": "草图与视角",
+        "menu_path": "顶部『草图』选项卡 → 智能尺寸 (Smart Dimension) + 左侧草图名确认无 (-) 负号",
+        "shortcut": "蓝色=欠定义(-) / 黑色=完全定义",
+        "aliases": "蓝色线条 变黑 锁死 随便拽 欠定义 固定草图 原点重合 智能尺寸",
+        "summary": "草图线是蓝色说明还缺『位置尺寸』或『大小尺寸』！先把图形中心或一角拖到红色坐标原点重合，再用智能尺寸标齐长宽/直径，所有线条变纯黑即完全锁死。",
+        "tip": "复杂导入草图懒得一个个标？点顶部『工具 → 尺寸 → 完全定义草图』点计算打勾即可一键全变黑！",
+    },
+    {
+        "id": "material_and_mass",
+        "name": "赋予材质与质量属性（换 6061 铝合金并计算零件有多重/克数）",
+        "category": "测量与检查",
+        "menu_path": "左侧特征树右键『材质 <未指定> → 编辑材质』；顶部『评估 → 质量属性』",
+        "shortcut": "自动算克数/体积/重心",
+        "aliases": "换材质 6061铝合金 算重量 有多重 质量属性 密度 重心 转动惯量",
+        "summary": "先在左侧特征树『材质』右键选铝合金/45钢/ABS塑料点应用，再去顶部『评估 → 质量属性』即可精确读出质量（克/千克）、体积和重心坐标。",
+        "tip": "也可以直接在 Rockbell『规格海报 & 材质』或右侧边栏一键秒赋常用国标材料并自动重算总重！",
+    },
+    {
+        "id": "make_2d_drawing",
+        "name": "从零件制作 2D 工程图（把 3D 零件一键摆成标准三视图去标尺寸）",
+        "category": "三维特征",
+        "menu_path": "顶部『文件 → 从零件制作工程图』→ 从右侧『视图调色板』拖入主/俯/左三视图",
+        "shortcut": "自动投影对齐三视图",
+        "aliases": "出2D工程图 三视图 标尺寸 出图纸 投影视图 图框 标题栏",
+        "summary": "不用在 CAD 里手画三视图！选好 A4/A3 图框后，从右侧调色板把『前视』拖进图纸，鼠标往上/往右一拉就自动生成严格对齐的俯视图、左视图和等轴测图！",
+        "tip": "进工程图后点『注解 → 模型项目』还能把建模时标的尺寸一键全部自动导入到三视图上。",
+    },
+    {
+        "id": "display_style_transparency",
+        "name": "显示样式与半透明玻璃外观（去掉表面黑框棱线 / 线架图 / 透明看内部）",
+        "category": "草图与视角",
+        "menu_path": "画布顶部悬浮前导工具栏 →『显示样式（立方体图标）』；右键零件 →『更改透明度』",
+        "shortcut": "不带边线上色 / 75% 半透明",
+        "aliases": "去掉黑框 黑边棱线 眼花 不带黑边 线架图 半透明 玻璃透明 隐藏线可见",
+        "summary": "点画布顶部的立方体『显示样式』可切换『带边线上色 / 不带边线上色（去黑边更清爽）/ 隐藏线可见 / 线架图』；右键零件选『更改透明度』一秒变半透明玻璃态！",
+        "tip": "渲染答辩大图时切到『不带边线上色』+ 开启小电视图标里的『RealView / 环境阻挡』质感直接拉满。",
     },
 ]
 

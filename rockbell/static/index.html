@@ -993,6 +993,7 @@ footer.studio-footer {
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
   z-index: 1200;
   max-width: 440px;
+  pointer-events: none;
 }
 
 /* ==================== MODULE INSTALLER & STORE MODAL ==================== */
@@ -1190,7 +1191,7 @@ footer.studio-footer {
       </button>
       <button id="navFinder" class="nav-btn" onclick="switchTab('finder')">
         <span>🔎 功能秒找 & 公差表</span>
-        <span id="badgeFeatCnt" class="nav-badge">20</span>
+        <span id="badgeFeatCnt" class="nav-badge">24</span>
       </button>
       <button id="navTree" class="nav-btn" onclick="switchTab('tree')">
         <span>🌳 特征树大扫除</span>
@@ -2030,7 +2031,8 @@ let activeBuilderParams = null;
 let selectedFeatCat = '全部';
 let currentTreeData = null;
 
-const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+const jsArg = v => esc(JSON.stringify(v ?? ''));
 
 function toast(msg, isErr=false) {
   const el = document.getElementById('toast');
@@ -2503,7 +2505,7 @@ function renderActiveStepTimeline() {
   btnUndo.disabled = completedCount <= 0;
 
   const nodesHtml = solidFeats.map((f, idx) => `
-    <span class="tl-node" onclick="locateInSw(${JSON.stringify(currentTreeData?.file_path || activeComp.file_path)}, ${JSON.stringify(f.name)})" title="点击在 SolidWorks 中高亮定位该步骤特征">
+    <span class="tl-node" onclick="locateInSw(${jsArg(currentTreeData?.file_path || activeComp.file_path)}, ${jsArg(f.name)})" title="点击在 SolidWorks 中高亮定位该步骤特征">
       <span class="tl-idx">第${idx + 1}步 ✓</span>
       <span>${esc(f.name)}</span>
     </span>
@@ -2568,7 +2570,7 @@ function renderDiagAlert(targetBoxId, diag, stage) {
   const exHtml = exs.length ? `
     <div style="margin-top:9px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
       <span style="font-size:11.5px;font-weight:700;color:var(--ink-muted);">💡 完整写法参考（点击直接填入）：</span>
-      ${exs.map(ex => `<span class="preset-chip" style="background:#FFFFFF;" onclick="fillExampleIntoStage('${stage}', ${JSON.stringify(ex).replace(/"/g,'&quot;')})">${esc(ex)}</span>`).join('')}
+      ${exs.map(ex => `<span class="preset-chip" style="background:#FFFFFF;" onclick="fillExampleIntoStage('${stage}', ${jsArg(ex)})">${esc(ex)}</span>`).join('')}
     </div>
   ` : '';
 
@@ -2908,7 +2910,7 @@ async function buildRecipePart(target) {
 
 function renderFeatureCategoryPills(cats) {
   document.getElementById('featCatPills').innerHTML = cats.map(c =>
-    `<span class="preset-chip ${c===selectedFeatCat?'active':''}" onclick="selectedFeatCat='${esc(c)}'; renderFeatureCategoryPills(${JSON.stringify(cats).replace(/"/g,'&quot;')}); runFeatureSearch();">${esc(c)}</span>`
+    `<span class="preset-chip ${c===selectedFeatCat?'active':''}" onclick="selectedFeatCat=${jsArg(c)}; renderFeatureCategoryPills(${jsArg(cats)}); runFeatureSearch();">${esc(c)}</span>`
   ).join('');
 }
 
@@ -3057,7 +3059,7 @@ function renderFeatureTreeTable() {
             🗑️ 安全删除此闲置废草图
           </label>
         </td>
-        <td><button class="mini" onclick="locateInSw(${JSON.stringify(currentTreeData.file_path)}, ${JSON.stringify(f.name)})">🎯 定位</button></td>
+        <td><button class="mini" onclick="locateInSw(${jsArg(currentTreeData.file_path)}, ${jsArg(f.name)})">🎯 定位</button></td>
       </tr>`;
     }
     const statusBadge = f.has_warning
@@ -3075,7 +3077,7 @@ function renderFeatureTreeTable() {
         <input class="feat-rename-in" data-old="${esc(f.name)}" data-sug="${esc(f.suggested_name)}"
           value="${esc(f.name)}" style="width:100%;max-width:300px;font-weight:600;">
       </td>
-      <td><button class="mini" onclick="locateInSw(${JSON.stringify(currentTreeData.file_path)}, ${JSON.stringify(f.name)})">🎯 定位</button></td>
+      <td><button class="mini" onclick="locateInSw(${jsArg(currentTreeData.file_path)}, ${jsArg(f.name)})">🎯 定位</button></td>
     </tr>`;
   }).join('');
 }
@@ -3245,9 +3247,9 @@ function renderIssues() {
       : (it.severity === 'warning' ? '<span class="badge warn">⚠️ 规范警告</span>' : '<span class="badge slate">ℹ️ 图纸提醒</span>');
     let quickBtn = '';
     if (it.auto_fix === 'fix_mmgs') {
-      quickBtn = `<button class="mini btn-emerald" onclick="fixUnitMmgs(${JSON.stringify(it.part_id)}, ${JSON.stringify(it.file_path)})">⚡ 一键切回毫米 (MMGS)</button>`;
+      quickBtn = `<button class="mini btn-emerald" onclick="fixUnitMmgs(${jsArg(it.part_id)}, ${jsArg(it.file_path)})">⚡ 一键切回毫米 (MMGS)</button>`;
     } else if (it.auto_fix === 'pick_material') {
-      quickBtn = `<button class="mini btn-soft" onclick="jumpToMaterialFor(${JSON.stringify(it.part_id)})">🎨 去一键赋常用材料</button>`;
+      quickBtn = `<button class="mini btn-soft" onclick="jumpToMaterialFor(${jsArg(it.part_id)})">🎨 去一键赋常用材料</button>`;
     }
     return `<div class="issue-card ${esc(it.severity)}">
       <div class="issue-hdr">
@@ -3256,7 +3258,7 @@ function renderIssues() {
         <span style="color:var(--ink-secondary);">— ${esc(it.detail)}</span>
         <div class="spacer"></div>
         ${quickBtn}
-        <button class="mini btn-dark" onclick="locateInSw(${JSON.stringify(it.file_path)}, ${JSON.stringify(it.feature_name || '')})">🎯 在 SW 中定位${it.feature_name ? '「'+esc(it.feature_name)+'」' : ''}</button>
+        <button class="mini btn-dark" onclick="locateInSw(${jsArg(it.file_path)}, ${jsArg(it.feature_name || '')})">🎯 在 SW 中定位${it.feature_name ? '「'+esc(it.feature_name)+'」' : ''}</button>
       </div>
       <div class="issue-guide"><b>为什么会扣分/翻车：</b>${esc(it.why)}\n<b>新手修复步骤：</b>\n${esc(it.how)}</div>
     </div>`;
@@ -3384,7 +3386,7 @@ function renderBomTable() {
       <td style="font-family:var(--mono);font-weight:700;">${c.subtotal_mass_g}</td>
       <td>${c.has_drawing ? '<span class="badge ok">已备</span>' : '<span style="color:var(--ink-muted);">无</span>'}</td>
       <td>${hBadge}</td>
-      <td><button class="mini" onclick="locateInSw(${JSON.stringify(c.file_path)}, '')">🎯 定位</button></td>
+      <td><button class="mini" onclick="locateInSw(${jsArg(c.file_path)}, '')">🎯 定位</button></td>
     </tr>`;
   }).join('');
 }
@@ -3615,7 +3617,7 @@ async function loadAssemblyDoctor() {
       </div>
       <div style="font-size:12px;color:#4B5563;margin:6px 0 8px;">${esc(c.advice)}</div>
       <div style="display:flex;gap:7px;">
-        <button class="mini" onclick="highlightClashInSw('${esc(c.comp_a)}','${esc(c.comp_b)}')">🎯 在 SW 中高亮定位</button>
+        <button class="mini" onclick="highlightClashInSw(${jsArg(c.comp_a)},${jsArg(c.comp_b)})">🎯 在 SW 中高亮定位</button>
         <button class="mini btn-soft" onclick="openShowroomWithClashes()">🌐 3D 展厅标红透视</button>
       </div>
     </div>
@@ -3631,8 +3633,8 @@ async function loadAssemblyDoctor() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
         <strong style="font-size:12.8px;">${icon} ${esc(m.name)} <span style="font-weight:500;color:var(--ink-muted);">(${esc(m.type_label)})</span></strong>
         <div style="display:flex;gap:5px;">
-          <button class="mini" style="padding:3px 8px;font-size:11.5px;" onclick="locateInSw('', '${esc(m.name)}')">🎯 定位</button>
-          <button class="mini ${m.suppressed?'btn-dark':'btn-soft'}" style="padding:3px 8px;font-size:11.5px;" onclick="toggleMateInSw('${esc(m.name)}', ${m.suppressed?'false':'true'})">
+          <button class="mini" style="padding:3px 8px;font-size:11.5px;" onclick="locateInSw('', ${jsArg(m.name)})">🎯 定位</button>
+          <button class="mini ${m.suppressed?'btn-dark':'btn-soft'}" style="padding:3px 8px;font-size:11.5px;" onclick="toggleMateInSw(${jsArg(m.name)}, ${m.suppressed?'false':'true'})">
             ${m.suppressed ? '▶ 解压还原' : '⏸ 临时压缩测试'}
           </button>
         </div>
@@ -3649,7 +3651,7 @@ async function loadAssemblyDoctor() {
         <strong style="font-size:12.8px;">🎈 ${esc(f.comp_name)}</strong>
         <div style="font-size:11.8px;color:var(--ink-muted);">${esc(f.reason)}</div>
       </div>
-      <button class="mini" onclick="locateInSw('${esc(f.file_path)}','')">🎯 定位</button>
+      <button class="mini" onclick="locateInSw(${jsArg(f.file_path)},'')">🎯 定位</button>
     </div>
   `).join('') : `<div style="padding:12px;color:var(--emerald);font-weight:700;font-size:13px;">✅ 所有活动组件自由度均已完全约束或固定。</div>`;
 
@@ -3759,7 +3761,7 @@ function renderSnapshotList(data) {
       <td style="font-family:var(--mono);font-size:12px;">${esc(s.created_at)}</td>
       <td><strong>${esc(s.doc_title)}</strong></td>
       <td style="font-size:12px;color:var(--ink-secondary);">${esc(s.note)} · <code>${s.size_kb} KB</code></td>
-      <td><button class="mini btn-soft" onclick="restoreSnapshot('${esc(s.id)}')">↩ 恢复此版</button></td>
+      <td><button class="mini btn-soft" onclick="restoreSnapshot(${jsArg(s.id)})">↩ 恢复此版</button></td>
     </tr>
   `).join('') : `<tr><td colspan="4" style="text-align:center;color:var(--ink-muted);padding:16px;">暂无历史快照，点击右上角「📸 立即拍一份快照」留存安全还原点</td></tr>`;
 }

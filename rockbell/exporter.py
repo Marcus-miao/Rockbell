@@ -54,6 +54,7 @@ def preview_export_plan(
     """Return an instant dry-run preview of every file path that will be placed in the Release ZIP."""
     fmts = [f.lower().lstrip(".") for f in (formats or ["step", "stl", "pdf"])]
     report = analyze_snapshot(snapshot)
+    is_multi_part_asm = int(snapshot.get("doc_type") or 1) == 2 and len(report["components"]) > 1
     plan = []
 
     for comp in report["components"]:
@@ -72,8 +73,9 @@ def preview_export_plan(
                 if comp.get("is_sheet_metal") or proc in ("钣金折弯", "激光切割") or comp.get("has_drawing"):
                     part_outputs.append(f"{folder}/DXF_激光与展开/{stem}.dxf")
             elif ext in ("step", "stl", "x_t", "png"):
-                # Smart routing: if user checked both STEP and STL, 3D打印 defaults to STL+STEP, CNC defaults to STEP
-                if ext == "stl" and proc not in ("3D打印", "其他") and "step" in fmts:
+                # Smart routing in multi-part assemblies grouped by process:
+                # 3D打印 gets STL+STEP, CNC gets STEP; for single-part exports or ungrouped exports, honor every checked format!
+                if group_by_process and is_multi_part_asm and ext == "stl" and proc not in ("3D打印", "其他") and "step" in fmts:
                     continue
                 sub = ext.upper().replace("X_T", "Parasolid_XT")
                 part_outputs.append(f"{folder}/{sub}/{stem}.{ext}")

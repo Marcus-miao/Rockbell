@@ -244,23 +244,58 @@ def detect_installed_versions() -> Dict[str, Any]:
 _PROC_CACHE = {"ts": 0.0, "running": False}
 
 
-def is_sw_process_running(max_age: float = 1.5) -> bool:
+def is_sw_process_running(max_age: float = 1.0) -> bool:
     if os.name != "nt":
         return False
     now = time.time()
     if now - _PROC_CACHE["ts"] < max_age:
         return _PROC_CACHE["running"]
+    running = False
     try:
-        out = subprocess.check_output(
-            ["tasklist", "/FI", "IMAGENAME eq SLDWORKS.exe", "/NH"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-            encoding="gbk",
-            errors="ignore",
-        )
-        running = "sldworks.exe" in out.lower()
+        import ctypes
+        import ctypes.wintypes as wt
+
+        class _PE32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", wt.DWORD),
+                ("cntUsage", wt.DWORD),
+                ("th32ProcessID", wt.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", wt.DWORD),
+                ("cntThreads", wt.DWORD),
+                ("th32ParentProcessID", wt.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", wt.DWORD),
+                ("szExeFile", wt.WCHAR * 260),
+            ]
+
+        k32 = ctypes.windll.kernel32
+        h_snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)
+        if h_snap and h_snap != wt.HANDLE(-1).value:
+            try:
+                pe = _PE32W()
+                pe.dwSize = ctypes.sizeof(_PE32W)
+                if k32.Process32FirstW(h_snap, ctypes.byref(pe)):
+                    while True:
+                        if pe.szExeFile.lower() == "sldworks.exe":
+                            running = True
+                            break
+                        if not k32.Process32NextW(h_snap, ctypes.byref(pe)):
+                            break
+            finally:
+                k32.CloseHandle(h_snap)
     except Exception:
-        running = False
+        try:
+            out = subprocess.check_output(
+                ["tasklist", "/FI", "IMAGENAME eq SLDWORKS.exe", "/NH"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="gbk",
+                errors="ignore",
+            )
+            running = "sldworks.exe" in out.lower()
+        except Exception:
+            running = False
     _PROC_CACHE["ts"] = now
     _PROC_CACHE["running"] = running
     return running
@@ -282,11 +317,22 @@ class SolidWorksBridge:
 
     def __init__(self, preferred_prog_id: str = "SldWorks.Application"):
         self.preferred_prog_id = preferred_prog_id or "SldWorks.Application"
+        self._cached_app = None
+        self._cached_prog_id = ""
 
     def _get_app(self, allow_launch: bool = False):
         running = is_sw_process_running()
-        if not running and not allow_launch:
-            raise SWBridgeError("未检测到正在运行的 SolidWorks 窗口。请先打开 SolidWorks，或点击「一键启动并连接 SolidWorks」。")
+        if not running:
+            self._cached_app = None
+            if not allow_launch:
+                raise SWBridgeError("未检测到正在运行的 SolidWorks 窗口。请先打开 SolidWorks，或点击「一键启动并连接 SolidWorks」。")
+
+        if running and self._cached_app is not None and self._cached_prog_id == self.preferred_prog_id:
+            try:
+                if str(sw_get(self._cached_app, "RevisionNumber") or ""):
+                    return self._cached_app
+            except Exception:
+                self._cached_app = None
 
         app = None
         if running:
@@ -298,13 +344,17 @@ class SolidWorksBridge:
                     continue
         if app is None:
             app = win32com.client.dynamic.Dispatch(self.preferred_prog_id)
+            _PROC_CACHE["ts"] = 0.0
             if allow_launch:
                 app.Visible = True
                 try:
                     app.UserControl = True
                 except Exception:
                     pass
-        return sw_wrap(app)
+        wrapped = sw_wrap(app)
+        self._cached_app = wrapped
+        self._cached_prog_id = self.preferred_prog_id
+        return wrapped
 
     @run_in_sta
     def launch_or_attach(self, prog_id: Optional[str] = None) -> Dict[str, Any]:
@@ -1380,11 +1430,6 @@ class SolidWorksBridge:
                     "orphan_sketch_count": sum(1 for f in items if f["is_orphan_sketch"]),
                 }
             finally:
-                if old_asm_stl_one is not None:
-                    try:
-                        app.SetUserPreferenceToggle(70, old_asm_stl_one)
-                    except Exception:
-                        pass
                 if opened_temp:
                     app.CloseDoc(str(sw_get(doc, "GetTitle") or ""))
 
@@ -1470,11 +1515,6 @@ class SolidWorksBridge:
                 if os.path.exists(str(sw_get(doc, "GetPathName") or "")):
                     self._save_doc_silent(doc)
             finally:
-                if old_asm_stl_one is not None:
-                    try:
-                        app.SetUserPreferenceToggle(70, old_asm_stl_one)
-                    except Exception:
-                        pass
                 if opened_temp:
                     app.CloseDoc(str(sw_get(doc, "GetTitle") or ""))
 
@@ -1903,17 +1943,31 @@ class SolidWorksBridge:
                 file_stem, part_cn_name, part_no, mat_id = f"RB_参数化正{sides}棱柱", f"参数化正{sides}棱柱", "RB-GEN-HEX01", "steel45"
 
             elif kind == "step_shaft":
-                tl_m = max(30.0, float(builder_cfg.get("total_length", 85.0))) / 1000.0
-                md_m = max(10.0, float(builder_cfg.get("mid_d", 22.0))) / 1000.0
-                ed_m = min(md_m * 0.85, max(6.0, float(builder_cfg.get("end_d", 14.0))) / 1000.0)
-                s1, s2 = tl_m * 0.28, tl_m * 0.72
-                rm, re_r = md_m / 2.0, ed_m / 2.0
+                segs = builder_cfg.get("segments")
                 self._begin_sketch(doc, sk_mgr, 0)
-                sk_mgr.CreateCenterLine(0.0, 0.0, 0.0, tl_m, 0.0, 0.0)
-                s_pts = [
-                    (0.0, 0.0), (0.0, re_r), (s1, re_r), (s1, rm),
-                    (s2, rm), (s2, re_r), (tl_m, re_r), (tl_m, 0.0),
-                ]
+                if isinstance(segs, list) and len(segs) >= 2:
+                    tot_m = sum(max(4.0, float(sg["length"])) for sg in segs) / 1000.0
+                    sk_mgr.CreateCenterLine(0.0, 0.0, 0.0, tot_m, 0.0, 0.0)
+                    s_pts = [(0.0, 0.0)]
+                    cur_x = 0.0
+                    for sg in segs:
+                        r_sg = max(2.5, float(sg["diameter"]) / 2.0) / 1000.0
+                        l_sg = max(4.0, float(sg["length"])) / 1000.0
+                        s_pts.append((cur_x, r_sg))
+                        cur_x += l_sg
+                        s_pts.append((cur_x, r_sg))
+                    s_pts.append((cur_x, 0.0))
+                else:
+                    tl_m = max(30.0, float(builder_cfg.get("total_length", 85.0))) / 1000.0
+                    md_m = max(10.0, float(builder_cfg.get("mid_d", 22.0))) / 1000.0
+                    ed_m = min(md_m * 0.85, max(6.0, float(builder_cfg.get("end_d", 14.0))) / 1000.0)
+                    s1, s2 = tl_m * 0.28, tl_m * 0.72
+                    rm, re_r = md_m / 2.0, ed_m / 2.0
+                    sk_mgr.CreateCenterLine(0.0, 0.0, 0.0, tl_m, 0.0, 0.0)
+                    s_pts = [
+                        (0.0, 0.0), (0.0, re_r), (s1, re_r), (s1, rm),
+                        (s2, rm), (s2, re_r), (tl_m, re_r), (tl_m, 0.0),
+                    ]
                 self._draw_poly(sk_mgr, s_pts)
                 self._finish_sketch_fully_defined(doc, sk_mgr)
                 f1 = self._revolve_360(ft_mgr)
@@ -2520,11 +2574,15 @@ class SolidWorksBridge:
                 return out
 
         # 6. Max-radius circular rims (e.g. dumbbell 4 outer weight rims or pulley/disc outer rims)
-        if edge_target == "max_radius_circles":
+        if edge_target in ("max_radius_circles", "max_radius_top_circle"):
             circs = circle_edges()
             if circs:
                 max_r = max(r["radius"] for r in circs)
-                out = [r["edge"] for r in circs if abs(r["radius"] - max_r) < 0.0015]
+                max_pool = [r for r in circs if abs(r["radius"] - max_r) < 0.0015]
+                if edge_target == "max_radius_top_circle" and max_pool:
+                    top_y = max(r["center"][1] for r in max_pool)
+                    return [r["edge"] for r in max_pool if abs(r["center"][1] - top_y) < tol]
+                out = [r["edge"] for r in max_pool]
                 if out:
                     return out
 
@@ -2532,8 +2590,13 @@ class SolidWorksBridge:
         if edge_target in ("top_hole_edges", "bottom_hole_edges", "hole_edges"):
             circs = circle_edges()
             if circs:
-                max_outer_r = max(spans) * 0.42
+                max_outer_r = max(spans) * 0.44
                 holes = [r for r in circs if r["radius"] < max_outer_r]
+                if target_seg_d_mm > 0:
+                    tr_m = (target_seg_d_mm / 2.0) / 1000.0
+                    matched_h = [r for r in holes if abs(r["radius"] - tr_m) < 0.0015]
+                    if matched_h:
+                        holes = matched_h
                 if edge_target == "top_hole_edges":
                     top_h = [r["edge"] for r in holes if abs(r["center"][1] - ymax) < tol]
                     if top_h:
@@ -2572,11 +2635,14 @@ class SolidWorksBridge:
                 out = []
                 for r in plane_lins:
                     p1, p2 = r["p1"], r["p2"]
+                    p1_on_box = abs(p1[0] - lx0) < tol or abs(p1[0] - lx1) < tol or abs(p1[2] - lz0) < tol or abs(p1[2] - lz1) < tol
+                    p2_on_box = abs(p2[0] - lx0) < tol or abs(p2[0] - lx1) < tol or abs(p2[2] - lz0) < tol or abs(p2[2] - lz1) < tol
                     on_p = (
                         (abs(p1[0] - lx0) < tol and abs(p2[0] - lx0) < tol)
                         or (abs(p1[0] - lx1) < tol and abs(p2[0] - lx1) < tol)
                         or (abs(p1[2] - lz0) < tol and abs(p2[2] - lz0) < tol)
                         or (abs(p1[2] - lz1) < tol and abs(p2[2] - lz1) < tol)
+                        or (bool(r.get("is_arc")) and p1_on_box and p2_on_box)
                     )
                     if on_p:
                         out.append(r["edge"])
@@ -3013,6 +3079,7 @@ class SolidWorksBridge:
             hd_m = max(1.2, float(op_cfg.get("hole_d", 8.0))) / 1000.0
             cnt = max(3, min(24, int(op_cfg.get("count", 6))))
             pcd_in = float(op_cfg.get("pcd", 0.0)) / 1000.0
+            bc_dp_m = max(0.0, float(op_cfg.get("depth", 0.0))) / 1000.0
             pcd_r = (pcd_in / 2.0) if pcd_in > hd_m * 1.3 else (min(span_x, span_z) * 0.34)
             ang0 = math.radians(float(op_cfg.get("start_angle_deg", 0.0)))
             self._begin_sketch(doc, sk_mgr, 1)
@@ -3020,8 +3087,15 @@ class SolidWorksBridge:
                 ang = ang0 + 2.0 * math.pi * i / cnt
                 sk_mgr.CreateCircleByRadius(cx + pcd_r * math.cos(ang), -cz + pcd_r * math.sin(ang), 0.0, hd_m / 2.0)
             self._finish_sketch_fully_defined(doc, sk_mgr)
-            created_feat = self._cut_through_all_both(ft_mgr)
-            feat_label = f"圆周均布{cnt}孔切除"
+            if bc_dp_m > 0.0003:
+                sample_x = cx + pcd_r * math.cos(ang0)
+                sample_z = cz - pcd_r * math.sin(ang0)
+                surf_y = self._probe_local_surface_coord(bodies, "y", sample_x, sample_z, want_max=True, fallback=ymax)
+                created_feat = self._cut_blind_from_coord(ft_mgr, surf_y, bc_dp_m, False)
+                feat_label = f"圆周均布{cnt}盲孔切除"
+            else:
+                created_feat = self._cut_through_all_both(ft_mgr)
+                feat_label = f"圆周均布{cnt}孔切除"
 
         elif op == "cut_corner_holes":
             hd_m = max(1.2, float(op_cfg.get("hole_d", 6.5))) / 1000.0

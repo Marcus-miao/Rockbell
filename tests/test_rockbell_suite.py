@@ -290,6 +290,67 @@ class RockbellAdversarialSuite(unittest.TestCase):
                 srv.server_close()
                 srv_mod._STATE = old_state
 
+    def test_blind_exam_shorthand_topology_export_and_html_escaping_guards(self):
+        import re
+        from rockbell.beginner_coach import SW_FEATURE_CATALOG, search_sw_features
+        from rockbell.exporter import preview_export_plan
+
+        # 1. Blueprint shorthand: 9公分见方, 4-M5, C1.5, Chinese numerals after 齿数, prefix PCD, 3-segment step shaft
+        r_sq = generate_modeling_recipe("切一块9公分见方、厚一公分的方钢板，四角打4-M5通孔，孔中心距边10mm")
+        self.assertTrue(r_sq["diagnosis"]["ok"], r_sq["diagnosis"])
+        self.assertEqual((r_sq["live_builder"]["length"], r_sq["live_builder"]["width"], r_sq["live_builder"]["thickness"]), (90.0, 90.0, 10.0))
+
+        r_gear = generate_modeling_recipe("做一个模数2、齿数二十四个、厚度16毫米的直齿轮，中心带Φ14轴孔")
+        self.assertTrue(r_gear["diagnosis"]["ok"], r_gear["diagnosis"])
+        self.assertEqual((r_gear["live_builder"]["teeth"], r_gear["live_builder"]["module"], r_gear["live_builder"]["height"]), (24, 2.0, 16.0))
+
+        r_shaft = generate_modeling_recipe("车一根三段阶梯轴：左段直径16长25，中段直径28长40，右段直径20长30")
+        self.assertTrue(r_shaft["diagnosis"]["ok"], r_shaft["diagnosis"])
+        self.assertEqual(r_shaft["live_builder"]["kind"], "step_shaft")
+        self.assertEqual(len(r_shaft["live_builder"]["segments"]), 3)
+
+        r_pipe_inc = generate_modeling_recipe("截一段外径42、壁厚3.5的空心无缝钢管")
+        self.assertEqual(r_pipe_inc["diagnosis"]["status"], "incomplete")
+
+        inc_pcd = parse_incremental_step("在Φ60的圆周上均布打四个Φ4.5的通孔")
+        self.assertTrue(inc_pcd["diagnosis"]["ok"], inc_pcd["diagnosis"])
+        self.assertEqual((inc_pcd["op_cfg"]["op"], inc_pcd["op_cfg"]["count"], inc_pcd["op_cfg"]["pcd"]), ("cut_bolt_circle", 4, 60.0))
+
+        inc_c15 = parse_incremental_step("中间那个Φ26大孔的上口边缘来个C1.5的导角")
+        self.assertTrue(inc_c15["diagnosis"]["ok"], inc_c15["diagnosis"])
+        self.assertEqual(inc_c15["op_cfg"]["op"], "add_chamfer")
+        self.assertEqual(inc_c15["op_cfg"]["edge_target"], "top_hole_edges")
+        self.assertAlmostEqual(inc_c15["op_cfg"]["target_segment_d"], 26.0, places=1)
+
+        inc_vert = parse_incremental_step("把四周竖着的四条棱倒成R6的圆角")
+        self.assertEqual((inc_vert["op_cfg"]["op"], inc_vert["op_cfg"]["edge_target"]), ("add_fillet", "vertical_corners"))
+
+        # 2. Expanded 24-entry feature catalog colloquial lookup
+        self.assertGreaterEqual(len(SW_FEATURE_CATALOG), 24)
+        for q in ("草图还是蓝色的怎么变全黑", "怎么把零件换成铝合金算重量", "把3D零件出成三视图工程图", "截图去掉黑框棱线"):
+            self.assertGreaterEqual(len(search_sw_features(q)), 1, f"Finder missed query: {q}")
+
+        # 3. Single-part CNC export must honor explicitly checked STL, while multi-part assembly smart-routes by process
+        demo_asm_snap = DemoWorkspace().get_snapshot()
+        asm_plan = preview_export_plan(demo_asm_snap, formats=["step", "stl"], group_by_process=True)
+        cnc_asm_item = next(p for p in asm_plan if p["process"] == "CNC机加")
+        self.assertFalse(any(o.endswith(".stl") for o in cnc_asm_item["outputs"]))
+
+        single_cnc_snap = {
+            **demo_asm_snap,
+            "doc_type": 1,
+            "components": [next(c for c in demo_asm_snap["components"] if c["properties"].get("工艺") == "CNC机加")],
+        }
+        single_plan = preview_export_plan(single_cnc_snap, formats=["step", "stl", "x_t"], group_by_process=True)
+        self.assertTrue(any(o.endswith(".stl") for o in single_plan[0]["outputs"]))
+        self.assertTrue(any(o.endswith(".step") for o in single_plan[0]["outputs"]))
+        self.assertTrue(any(o.endswith(".x_t") for o in single_plan[0]["outputs"]))
+
+        # 4. Static HTML guard: forbid raw unescaped JSON.stringify(...) inside double-quoted inline event attributes
+        html_text = (REPO_ROOT / "rockbell" / "static" / "index.html").read_text(encoding="utf-8")
+        bad_inline = re.findall(r'on(?:click|change|input)="[^"\n]*\$\{JSON\.stringify\(', html_text)
+        self.assertEqual(bad_inline, [], f"Unescaped JSON.stringify inside double-quoted HTML handler: {bad_inline}")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
