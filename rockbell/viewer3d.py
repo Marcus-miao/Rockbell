@@ -513,7 +513,18 @@ canvas:active{cursor:grabbing}
 </style>
 </head>
 <body>
-<div class="shell">
+<div id="staticReaderTip" style="padding:26px 20px;font-family:-apple-system,sans-serif;line-height:1.75;color:#0f172a;background:#f8fafc">
+  <div style="background:#ffffff;border:1px solid #cbd5e1;border-left:5px solid #ea580c;border-radius:10px;padding:18px 18px">
+    <div style="font-size:17px;font-weight:800;color:#c2410c;margin-bottom:8px">⚠️ 当前处于手机微信 / QQ 的「静态文档预览器」（3D 脚本已被系统屏蔽）</div>
+    <div style="font-size:14px;color:#334155;margin-bottom:12px">为了防钓鱼安全，手机微信/QQ 直接点开聊天里的 <b>.html 文件附件</b>时不会启动浏览器，而是按纯文本展示。</div>
+    <div style="font-size:14px;color:#0f172a;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:12px 14px">
+      <b>✅ 手机端正确查看方式（二选一）：</b><br>
+      1️⃣ <b>聊天窗口直接看动画</b>：请直接点击聊天中配套导出的 <b>.mp4 高清视频</b>（手机微信/QQ 原生一键全屏播放运动算例与爆炸视图）；<br>
+      2️⃣ <b>手指 360° 自由旋转交互</b>：在电脑浏览器直接双击打开本文件，或通过 <b>HTTPS 网页链接 / 二维码</b> 在手机微信/QQ 内置浏览器中打开。
+    </div>
+  </div>
+</div>
+<div class="shell" id="appShell" style="display:none">
   <div class="stage" id="stageWrap">
     <canvas id="glCanvas"></canvas>
 
@@ -522,7 +533,7 @@ canvas:active{cursor:grabbing}
         <span class="brand-dot"></span>
         <div style="min-width:0">
           <div class="brand-title" id="hudTitle">Rockbell 3D 交互展厅</div>
-          <div class="brand-sub">单指/左键旋转 · 双指捏合缩放平移 · 点击零件高亮 · 微信/QQ免装SW直开</div>
+          <div class="brand-sub">单指/左键旋转 · 双指捏合缩放平移 · 点击零件高亮 · 电脑双击 / 手机网页链接直开</div>
         </div>
       </div>
 
@@ -615,12 +626,18 @@ canvas:active{cursor:grabbing}
     <div class="part-list" id="partListBox"></div>
     <div class="sb-foot">
       <span>Rockbell 3D · 零外链单文件</span>
-      <span>微信 / QQ 直开</span>
+      <span>电脑直开 / 手机链接交互</span>
     </div>
   </aside>
 </div>
 
 <script>
+(function(){
+  var tip = document.getElementById('staticReaderTip');
+  if(tip) tip.style.display = 'none';
+  var sh = document.getElementById('appShell');
+  if(sh) sh.style.display = '';
+})();
 const SCENE = __ROCKBELL_SCENE_JSON__;
 
 function b64ToBytes(b64){
