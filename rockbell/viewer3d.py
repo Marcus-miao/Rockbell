@@ -16,9 +16,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .mesh_dfm import (
     Tri3,
+    _HAS_NP,
+    _np,
     _tri_normal_and_area,
     analyze_part_mesh_dfm,
     cap_visual_triangles,
+    compute_fast_instance_overhang,
     compute_mesh_bounds,
 )
 
@@ -168,6 +171,34 @@ def pack_component_binary_payload(tris: List[Tri3], dfm: Dict[str, Any]) -> Dict
     """Pack triangle vertices (Float32 x 9), normals (Float32 x 3), and DFM flags (Uint8 x 4)
     into compact base64 binary blobs for instant zero-parse TypedArray hydration in WebGL."""
     n = len(tris)
+    if _HAS_NP and n > 32:
+        arr = _np.asarray(tris, dtype=_np.float32)
+        pos_bytes = _np.ascontiguousarray(arr, dtype="<f4").tobytes()
+        cr = _np.cross(arr[:, 1] - arr[:, 0], arr[:, 2] - arr[:, 0])
+        clen = _np.linalg.norm(cr, axis=1)
+        valid = clen > 1e-12
+        nrm = _np.zeros((n, 3), dtype="<f4")
+        nrm[:, 1] = 1.0
+        nrm[valid] = (cr[valid] / clen[valid, None]).astype("<f4")
+        nrm_bytes = nrm.tobytes()
+
+        flg_arr = _np.zeros((n, 4), dtype=_np.uint8)
+        ov_flags = dfm.get("overhang_flags")
+        th_flags = dfm.get("thin_flags")
+        cn_flags = dfm.get("cnc_flags")
+        if ov_flags:
+            flg_arr[: len(ov_flags), 0] = _np.asarray(ov_flags[:n], dtype=_np.uint8)
+        if th_flags:
+            flg_arr[: len(th_flags), 1] = _np.asarray(th_flags[:n], dtype=_np.uint8)
+        if cn_flags:
+            flg_arr[: len(cn_flags), 2] = _np.asarray(cn_flags[:n], dtype=_np.uint8)
+        return {
+            "tri_count": n,
+            "pos_b64": base64.b64encode(pos_bytes).decode("ascii"),
+            "nrm_b64": base64.b64encode(nrm_bytes).decode("ascii"),
+            "flg_b64": base64.b64encode(flg_arr.tobytes()).decode("ascii"),
+        }
+
     pos_buf = bytearray(n * 9 * 4)
     nrm_buf = bytearray(n * 3 * 4)
     flg_buf = bytearray(n * 4)  # [overhang, thin, cnc, pad]
@@ -267,16 +298,34 @@ def build_interactive_3d_html(
     avg_removal_pct = 0.0
 
     ray_budget = 3200 if len(scene_items) <= 2 else max(120, 2800 // len(scene_items))
+    # Cache rigid-body-invariant intrinsic DFM metrics (thin-wall ray-cast & CNC sharp corners) by (part_id, tri_count)
+    intrinsic_dfm_cache: Dict[Tuple[str, int], Dict[str, Any]] = {}
 
     for idx, item in enumerate(scene_items):
         raw_tris: List[Tri3] = item.get("tris") or []
         if not raw_tris:
             continue
         vis_tris = cap_visual_triangles(raw_tris, max_tris=per_caps[idx])
-        dfm = analyze_part_mesh_dfm(vis_tris, max_rays=ray_budget)
-        blobs = pack_component_binary_payload(vis_tris, dfm)
+        comp = item.get("comp") or {}
+        props = comp.get("properties") or {}
+        pid = str(item.get("part_id") or f"part_{idx+1:02d}")
+        cache_k = (pid, len(vis_tris))
 
-        bmin, bmax = compute_mesh_bounds(vis_tris)
+        cached_dfm = intrinsic_dfm_cache.get(cache_k)
+        if cached_dfm is None:
+            dfm = analyze_part_mesh_dfm(vis_tris, max_rays=ray_budget)
+            intrinsic_dfm_cache[cache_k] = dfm
+            bmin, bmax = compute_mesh_bounds(vis_tris)
+        else:
+            ov_fl, ov_pct, inst_bbox, (bmin, bmax) = compute_fast_instance_overhang(vis_tris)
+            dfm = {
+                **cached_dfm,
+                "bbox_mm": inst_bbox,
+                "overhang_pct": ov_pct,
+                "overhang_flags": ov_fl,
+            }
+
+        blobs = pack_component_binary_payload(vis_tris, dfm)
         all_xmin = min(all_xmin, bmin[0])
         all_ymin = min(all_ymin, bmin[1])
         all_zmin = min(all_zmin, bmin[2])
@@ -288,9 +337,6 @@ def build_interactive_3d_html(
         cy = 0.5 * (bmin[1] + bmax[1])
         cz = 0.5 * (bmin[2] + bmax[2])
 
-        comp = item.get("comp") or {}
-        props = comp.get("properties") or {}
-        pid = str(item.get("part_id") or f"part_{idx+1:02d}")
         unit_m = float(comp.get("mass_g") or round(dfm["volume_cm3"] * 1.24, 2))
         if pid not in seen_part_mass:
             seen_part_mass.add(pid)
@@ -444,8 +490,8 @@ _VIEWER_HTML_TEMPLATE = r"""<!doctype html>
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;font-family:"Microsoft YaHei","PingFang SC",-apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-.shell{display:grid;grid-template-columns:1fr 336px;width:100%;height:100%}
-.stage{position:relative;width:100%;height:100%;background:radial-gradient(circle at 50% 38%,#ffffff 0%,#e8eef5 64%,#d6e0ec 100%);overflow:hidden}
+.shell{display:grid;grid-template-columns:minmax(0,1fr) 336px;width:100%;height:100%;overflow:hidden}
+.stage{position:relative;width:100%;height:100%;min-width:0;min-height:0;background:radial-gradient(circle at 50% 38%,#ffffff 0%,#e8eef5 64%,#d6e0ec 100%);overflow:hidden}
 canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
 .hud-top{position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:7px;align-items:flex-start;justify-content:space-between;pointer-events:none;z-index:10}
@@ -497,18 +543,25 @@ canvas:active{cursor:grabbing}
 .eye-btn{border:1px solid #cbd5e1;background:#fff;border-radius:4px;font-size:10.5px;padding:1px 6px;cursor:pointer}
 .sb-foot{padding:7px 12px;border-top:1px solid var(--line);font-size:10.5px;color:var(--muted);background:#f8fafc;display:flex;justify-content:space-between;align-items:center}
 @media(max-width:860px){
-  .shell{grid-template-columns:1fr;grid-template-rows:1fr auto}
-  .sidebar{border-left:none;border-top:1px solid var(--line);height:230px;transition:height .2s ease}
+  .shell{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;width:100%;max-width:100vw;overflow:hidden}
+  .stage{width:100%;max-width:100vw;min-width:0}
+  .sidebar{border-left:none;border-top:1px solid var(--line);height:230px;transition:height .2s ease;width:100%;max-width:100vw;min-width:0}
   .sidebar.collapsed{height:44px}
   .sidebar.collapsed .kpi-grid,.sidebar.collapsed .bom-bar,.sidebar.collapsed .part-list,.sidebar.collapsed .sb-foot{display:none}
-  .mob-toggle{display:inline-block}
+  .sb-head{padding:8px 112px 8px 12px;min-width:0}
+  .mob-toggle{display:inline-block;flex-shrink:0}
   .legend-box{display:none}
   .brand-sub{display:none}
-  .zoom-fab{top:88px;right:10px;transform:none}
-  .hud-bottom{left:8px;right:8px;bottom:8px}
-  .ctrl-dock{min-width:0;width:100%;max-width:100%;padding:7px 9px;gap:5px}
-  .motion-box{padding:6px 8px;gap:5px}
+  .hud-top{left:8px;right:8px;top:8px}
+  .zoom-fab{top:86px;right:8px;transform:none}
+  .hud-bottom{left:6px;right:6px;bottom:6px}
+  .ctrl-dock{min-width:0;width:100%;max-width:100%;padding:7px 8px;gap:5px;overflow:hidden}
+  .motion-box{padding:6px 7px;gap:5px;min-width:0}
+  .study-tabs{min-width:0;width:100%}
+  #studyTabBtns{width:100%;min-width:0}
+  #studyTabBtns .btn{flex:1 1 110px;min-width:0;font-size:10.5px;padding:4px 5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .mode-bar .btn{padding:4px 6px;font-size:10.5px}
+  #rngClip{width:42px!important}
 }
 </style>
 </head>
@@ -918,9 +971,15 @@ function evaluateMotionAt(tSec){
   }
 }
 
-// Camera & Interaction State
+// Camera & Interaction State (Aspect-Aware Auto-Fit for Mobile Portrait Screens!)
 const spanMax = Math.max(SCENE.bbox_mm[0], SCENE.bbox_mm[1], SCENE.bbox_mm[2], 20);
-let camYaw = 0.64, camPitch = 0.36, camDist = spanMax * 1.85;
+function computeFitDist(){
+  const w = Math.max(240, canvas.clientWidth || window.innerWidth || 390);
+  const h = Math.max(240, canvas.clientHeight || window.innerHeight || 700);
+  const asp = w / h;
+  return spanMax * (asp < 1.0 ? Math.min(3.85, 1.78 / Math.max(0.40, asp)) : 1.85);
+}
+let camYaw = 0.64, camPitch = 0.36, camDist = computeFitDist();
 let panX = 0, panY = 0;
 let heatMode = 0, xrayOn = false, wireOn = false;
 let explodeRatio = 0.0;
@@ -1394,7 +1453,7 @@ function setHeatMode(m){
 }
 
 function setView(v){
-  panX = 0; panY = 0; camDist = spanMax * 1.85;
+  panX = 0; panY = 0; camDist = computeFitDist();
   if(v === 'iso'){ camYaw = 0.64; camPitch = 0.36; }
   else if(v === 'front'){ camYaw = 0.0; camPitch = 0.0; }
   else if(v === 'top'){ camYaw = 0.0; camPitch = 1.49; }
@@ -1515,6 +1574,7 @@ function renderBomList(){
   if(hasClash){
     document.getElementById('btnClashMode').style.display = 'inline-block';
   }
+  camDist = computeFitDist();
   renderBomList();
   render();
 })();

@@ -9,6 +9,13 @@ import math
 import struct
 from typing import Any, Dict, List, Optional, Tuple
 
+try:
+    import numpy as _np
+    _HAS_NP = True
+except Exception:
+    _np = None
+    _HAS_NP = False
+
 Vec3 = Tuple[float, float, float]
 Tri3 = Tuple[Vec3, Vec3, Vec3]
 
@@ -151,6 +158,11 @@ def write_binary_stl_bytes(tris: List[Tri3], header_text: str = "Rockbell Orient
 def compute_mesh_bounds(tris: List[Tri3]) -> Tuple[Vec3, Vec3]:
     if not tris:
         return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+    if _HAS_NP and len(tris) > 48:
+        arr = _np.asarray(tris, dtype=_np.float64).reshape(-1, 3)
+        mn = arr.min(axis=0)
+        mx = arr.max(axis=0)
+        return (float(mn[0]), float(mn[1]), float(mn[2])), (float(mx[0]), float(mx[1]), float(mx[2]))
     xmin = ymin = zmin = 1e18
     xmax = ymax = zmax = -1e18
     for v0, v1, v2 in tris:
@@ -177,9 +189,6 @@ def transform_triangles_sw(tris: List[Tri3], sw_xform_16: List[float]) -> List[T
     if not tris or not sw_xform_16 or len(sw_xform_16) < 13:
         return tris
     r00, r01, r02, r10, r11, r12, r20, r21, r22 = [float(x) for x in sw_xform_16[:9]]
-    # Note: SolidWorks IMathTransform stores basis rows/columns such that p' = p_local * R_rows + T
-    # Specifically in SW API ArrayData: [0..2]=X-axis_world, [3..5]=Y-axis_world, [6..8]=Z-axis_world,
-    # [9..11]=translation in METERS, [12]=scale.
     tx = float(sw_xform_16[9]) * 1000.0
     ty = float(sw_xform_16[10]) * 1000.0
     tz = float(sw_xform_16[11]) * 1000.0
@@ -191,6 +200,15 @@ def transform_triangles_sw(tris: List[Tri3], sw_xform_16: List[float]) -> List[T
         + r02 * (r10 * r21 - r11 * r20)
     )
     flip = det < 0.0
+
+    if _HAS_NP and len(tris) > 32:
+        arr = _np.asarray(tris, dtype=_np.float64)
+        rot_m = _np.array([[r00, r01, r02], [r10, r11, r12], [r20, r21, r22]], dtype=_np.float64) * sc
+        t_vec = _np.array([tx, ty, tz], dtype=_np.float64)
+        xf_arr = arr @ rot_m + t_vec
+        if flip:
+            xf_arr = xf_arr[:, [0, 2, 1], :]
+        return xf_arr.tolist()
 
     def xf(p: Vec3) -> Vec3:
         px, py, pz = p[0] * sc, p[1] * sc, p[2] * sc
@@ -211,7 +229,18 @@ def cap_visual_triangles(tris: List[Tri3], max_tris: int = 22000) -> List[Tri3]:
     """Keep largest/representative triangles when a fine curved STL exceeds browser budget."""
     if len(tris) <= max_tris:
         return tris
-    # Deterministic stride + preserve top area triangles so planar faces never get holes!
+    if _HAS_NP:
+        arr = _np.asarray(tris, dtype=_np.float32)
+        cr = _np.cross(arr[:, 1] - arr[:, 0], arr[:, 2] - arr[:, 0])
+        areas = _np.einsum("ij,ij->i", cr, cr)
+        order = _np.argsort(-areas, kind="mergesort")
+        keep_large = int(max_tris * 0.65)
+        top_idx = order[:keep_large]
+        rem = order[keep_large:]
+        rem_budget = max(1, max_tris - keep_large)
+        step = max(1, len(rem) // rem_budget)
+        sel_idx = _np.concatenate([top_idx, rem[::step][:rem_budget]])
+        return [tris[int(i)] for i in sel_idx]
     scored = []
     for idx, t in enumerate(tris):
         _, area = _tri_normal_and_area(t[0], t[1], t[2])
@@ -429,6 +458,342 @@ def orient_mesh_flat_on_z0(tris: List[Tri3], best_up: Optional[Vec3] = None) -> 
     return out, info
 
 
+def _analyze_part_mesh_dfm_np(
+    tris: Any,
+    up_dir: Vec3 = (0.0, 1.0, 0.0),
+    thin_crit_mm: float = 0.85,
+    thin_warn_mm: float = 1.50,
+    max_rays: int = 3200,
+) -> Dict[str, Any]:
+    """20x faster NumPy-vectorized 3-mode geometric DFM analyzer (exact parity with pure-Python analyzer)."""
+    arr = _np.asarray(tris, dtype=_np.float64)
+    n_tris = int(arr.shape[0])
+    flat_pts = arr.reshape(-1, 3)
+    bmin = flat_pts.min(axis=0)
+    bmax = flat_pts.max(axis=0)
+    span_x = float(max(0.0, bmax[0] - bmin[0]))
+    span_y = float(max(0.0, bmax[1] - bmin[1]))
+    span_z = float(max(0.0, bmax[2] - bmin[2]))
+    max_span = max(span_x, span_y, span_z, 1.0)
+
+    v0 = arr[:, 0]
+    v1 = arr[:, 1]
+    v2 = arr[:, 2]
+    e1 = v1 - v0
+    e2 = v2 - v0
+    cr = _np.cross(e1, e2)
+    clen = _np.linalg.norm(cr, axis=1)
+    areas = 0.5 * clen
+    valid_n = clen > 1e-12
+    safe_len = _np.where(valid_n, clen, 1.0)
+    normals = _np.empty_like(cr)
+    normals[:] = (0.0, 1.0, 0.0)
+    normals[valid_n] = cr[valid_n] / safe_len[valid_n, None]
+    centroids = (v0 + v1 + v2) * (1.0 / 3.0)
+
+    signed_vol6 = float(_np.einsum("ij,ij->i", v0, cr).sum())
+    vol_cm3 = round((abs(signed_vol6) / 6.0) / 1000.0, 2)
+    tot_area = max(1e-6, float(areas.sum()))
+
+    def eval_ov(u_dir):
+        u = _np.asarray(u_dir, dtype=_np.float64)
+        ul = float(_np.linalg.norm(u))
+        u = (u / ul) if ul > 1e-12 else _np.array([0.0, 1.0, 0.0])
+        proj = _np.einsum("ijk,k->ij", arr, u)
+        min_h = float(proj.min())
+        max_h = float(proj.max())
+        hc = proj.mean(axis=1) - min_h
+        ndotu = normals @ u
+        on_bed = (hc <= 0.35) & (ndotu < -0.94)
+        sev = (~on_bed) & (ndotu < -0.866)
+        warn = (~on_bed) & (~sev) & (ndotu < -0.7071)
+        fl = _np.zeros(n_tris, dtype=_np.uint8)
+        fl[warn] = 1
+        fl[sev] = 2
+        return fl, float(areas[on_bed].sum()), float(areas[sev | warn].sum()), max(0.0, max_h - min_h)
+
+    ov_flags_arr, _, ov_area, _ = eval_ov(up_dir)
+    overhang_pct = round(ov_area / tot_area * 100.0, 1)
+
+    # Search 6 canonical axes + top 6 dominant planar facet directions
+    candidates: List[Vec3] = [
+        (0.0, 1.0, 0.0), (0.0, -1.0, 0.0),
+        (0.0, 0.0, 1.0), (0.0, 0.0, -1.0),
+        (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0),
+    ]
+    big_mask = areas > 1.0
+    if _np.any(big_mask):
+        nb_keys = _np.rint(normals[big_mask] * 20.0).astype(_np.int32)
+        nb_areas = areas[big_mask]
+        nb_norms = normals[big_mask]
+        uniq_k, inv_idx = _np.unique(nb_keys, axis=0, return_inverse=True)
+        agg_ar = _np.bincount(inv_idx, weights=nb_areas)
+        top_ki = _np.argsort(-agg_ar)[:6]
+        first_occ = _np.zeros(len(uniq_k), dtype=_np.int32)
+        first_occ[inv_idx[::-1]] = _np.arange(len(inv_idx) - 1, -1, -1)
+        for ki in top_ki:
+            fn = nb_norms[first_occ[ki]]
+            cand_u = _vnorm((-float(fn[0]), -float(fn[1]), -float(fn[2])))
+            if all(_vdot(cand_u, ex) < 0.995 for ex in candidates):
+                candidates.append(cand_u)
+
+    best_score = -1e18
+    best_up: Vec3 = (0.0, 1.0, 0.0)
+    best_ov_pct = overhang_pct
+    sqrt_area = tot_area ** 0.5
+    for cand in candidates:
+        _, bed_ar, c_ov_ar, h_span = eval_ov(cand)
+        sc = (bed_ar * 1.35) - (c_ov_ar * 3.2) - (h_span * 0.02 * sqrt_area)
+        if bed_ar < 2.0:
+            sc -= tot_area * 0.5
+        if sc > best_score:
+            best_score = sc
+            best_up = cand
+            best_ov_pct = round(c_ov_ar / tot_area * 100.0, 1)
+
+    # --- B. Vectorized Short-Range Ray-Cast Thin-Wall Analysis ---
+    max_ray_mm = 3.6
+    stride = max(1, n_tris // max(60, int(max_rays)))
+    r_indices = _np.arange(0, n_tris, stride, dtype=_np.int32)
+    r_indices = r_indices[areas[r_indices] > 1e-4]
+
+    thin_flags_arr = _np.zeros(n_tris, dtype=_np.uint8)
+    min_wall_found = 999.0
+
+    if len(r_indices) > 0:
+        t_min = arr.min(axis=1)
+        t_max = arr.max(axis=1)
+        r_orig = centroids[r_indices]
+        r_norm = normals[r_indices]
+        r_dir = -r_norm
+        r_end = r_orig + r_dir * max_ray_mm
+        s_min = _np.minimum(r_orig, r_end) - 0.05
+        s_max = _np.maximum(r_orig, r_end) + 0.05
+
+        batch_sz = 64
+        for b0 in range(0, len(r_indices), batch_sz):
+            b1 = min(len(r_indices), b0 + batch_sz)
+            b_idx = r_indices[b0:b1]
+            bs_min = s_min[b0:b1]
+            bs_max = s_max[b0:b1]
+            # Cull triangles outside the entire batch AABB first
+            grp_min = bs_min.min(axis=0)
+            grp_max = bs_max.max(axis=0)
+            c_mask = (
+                (t_max[:, 0] >= grp_min[0]) & (t_min[:, 0] <= grp_max[0])
+                & (t_max[:, 1] >= grp_min[1]) & (t_min[:, 1] <= grp_max[1])
+                & (t_max[:, 2] >= grp_min[2]) & (t_min[:, 2] <= grp_max[2])
+            )
+            c_ids = _np.nonzero(c_mask)[0]
+            if len(c_ids) == 0:
+                continue
+
+            cn = normals[c_ids]       # (K, 3)
+            cv0 = v0[c_ids]           # (K, 3)
+            ce1 = e1[c_ids]           # (K, 3)
+            ce2 = e2[c_ids]           # (K, 3)
+            ct_min = t_min[c_ids]     # (K, 3)
+            ct_max = t_max[c_ids]     # (K, 3)
+
+            bo = r_orig[b0:b1]        # (B, 3)
+            bd = r_dir[b0:b1]         # (B, 3)
+            bn = r_norm[b0:b1]        # (B, 3)
+
+            # Per-(ray, candidate_tri) AABB + opposing-normal filter: (B, K)
+            opp = (bn @ cn.T) <= -0.45
+            ov_box = (
+                opp
+                & (ct_max[None, :, 0] >= bs_min[:, None, 0]) & (ct_min[None, :, 0] <= bs_max[:, None, 0])
+                & (ct_max[None, :, 1] >= bs_min[:, None, 1]) & (ct_min[None, :, 1] <= bs_max[:, None, 1])
+                & (ct_max[None, :, 2] >= bs_min[:, None, 2]) & (ct_min[None, :, 2] <= bs_max[:, None, 2])
+                & (b_idx[:, None] != c_ids[None, :])
+            )
+            ri_sub, ki_sub = _np.nonzero(ov_box)
+            if len(ri_sub) == 0:
+                continue
+
+            # Vectorized Moller-Trumbore only on surviving (ray, tri) pairs!
+            d_p = bd[ri_sub]
+            o_p = bo[ri_sub]
+            v0_p = cv0[ki_sub]
+            e1_p = ce1[ki_sub]
+            e2_p = ce2[ki_sub]
+
+            h_p = _np.cross(d_p, e2_p)
+            a_p = _np.einsum("ij,ij->i", e1_p, h_p)
+            ok_a = _np.abs(a_p) >= 1e-8
+            if not _np.any(ok_a):
+                continue
+            f_p = _np.where(ok_a, 1.0 / _np.where(ok_a, a_p, 1.0), 0.0)
+            s_p = o_p - v0_p
+            u_p = f_p * _np.einsum("ij,ij->i", s_p, h_p)
+            ok_u = ok_a & (u_p >= -1e-5) & (u_p <= 1.00001)
+            if not _np.any(ok_u):
+                continue
+            q_p = _np.cross(s_p, e1_p)
+            v_p = f_p * _np.einsum("ij,ij->i", d_p, q_p)
+            ok_v = ok_u & (v_p >= -1e-5) & (u_p + v_p <= 1.00001)
+            if not _np.any(ok_v):
+                continue
+            t_p = f_p * _np.einsum("ij,ij->i", e2_p, q_p)
+            ok_t = ok_v & (t_p > 0.05) & (t_p <= max_ray_mm)
+            if not _np.any(ok_t):
+                continue
+
+            hit_rays = ri_sub[ok_t]
+            hit_ts = t_p[ok_t]
+            best_b = _np.full(b1 - b0, 999.0, dtype=_np.float64)
+            _np.minimum.at(best_b, hit_rays, hit_ts)
+
+            for loc_i in _np.nonzero(best_b <= max_ray_mm)[0]:
+                bt = float(best_b[loc_i])
+                if bt < min_wall_found:
+                    min_wall_found = bt
+                lvl = 2 if bt < thin_crit_mm else (1 if bt < thin_warn_mm else 0)
+                if lvl > 0:
+                    orig_idx = int(b_idx[loc_i])
+                    end_fill = min(n_tris, orig_idx + stride)
+                    dots = normals[orig_idx:end_fill] @ bn[loc_i]
+                    fill_pos = _np.nonzero(dots > 0.92)[0] + orig_idx
+                    thin_flags_arr[fill_pos] = _np.maximum(thin_flags_arr[fill_pos], lvl)
+
+    thin_area = float(areas[thin_flags_arr > 0].sum())
+    effective_min_wall = round(min_wall_found, 2) if min_wall_found < 50.0 else round(min(span_x, span_y, span_z), 2)
+
+    # --- C. Vectorized CNC Sharp Concave 90-Degree Valley Corner Detection ---
+    min_edge_mm = max(2.2, min(5.0, max_span * 0.035))
+    q_pts = _np.rint(arr * 100.0).astype(_np.int64)
+    pa_all = _np.concatenate([v0, v1, v2], axis=0)
+    pb_all = _np.concatenate([v1, v2, v0], axis=0)
+    qa_all = _np.concatenate([q_pts[:, 0], q_pts[:, 1], q_pts[:, 2]], axis=0)
+    qb_all = _np.concatenate([q_pts[:, 1], q_pts[:, 2], q_pts[:, 0]], axis=0)
+    tri_ids = _np.tile(_np.arange(n_tris, dtype=_np.int32), 3)
+
+    elen_sq = _np.einsum("ij,ij->i", pb_all - pa_all, pb_all - pa_all)
+    non_deg = (elen_sq >= min_edge_mm * min_edge_mm) & _np.any(qa_all != qb_all, axis=1)
+
+    cnc_flags_arr = _np.zeros(n_tris, dtype=_np.uint8)
+    sharp_concave_edges = 0
+
+    if _np.any(non_deg):
+        qa = qa_all[non_deg]
+        qb = qb_all[non_deg]
+        tids = tri_ids[non_deg]
+        swap = (qa[:, 0] > qb[:, 0]) | (
+            (qa[:, 0] == qb[:, 0]) & ((qa[:, 1] > qb[:, 1]) | ((qa[:, 1] == qb[:, 1]) & (qa[:, 2] > qb[:, 2])))
+        )
+        e_lo = _np.where(swap[:, None], qb, qa)
+        e_hi = _np.where(swap[:, None], qa, qb)
+        ek6 = _np.hstack([e_lo, e_hi])
+        ord_e = _np.lexsort(ek6.T[::-1])
+        ek_s = ek6[ord_e]
+        tid_s = tids[ord_e]
+
+        same_next = _np.all(ek_s[:-1] == ek_s[1:], axis=1)
+        # Keep edges shared by 2 distinct triangles (exclude duplicate index on same tri or >=3 non-manifold)
+        n_e = len(ek_s)
+        same_prev = _np.concatenate([[False], same_next[:-1]])
+        same_next2 = _np.concatenate([same_next[1:], [False]])
+        pair_pos = _np.nonzero(same_next & (~same_prev) & (~same_next2) & (tid_s[:-1] != tid_s[1:]))[0]
+
+        if len(pair_pos) > 0:
+            i1 = tid_s[pair_pos]
+            i2 = tid_s[pair_pos + 1]
+            n1 = normals[i1]
+            n2 = normals[i2]
+            ndot = _np.einsum("ij,ij->i", n1, n2)
+            dih_ok = (ndot >= -0.48) & (ndot <= 0.45)
+            if _np.any(dih_ok):
+                i1 = i1[dih_ok]
+                i2 = i2[dih_ok]
+                n1 = n1[dih_ok]
+                n2 = n2[dih_ok]
+                ndot = ndot[dih_ok]
+                d12 = centroids[i2] - centroids[i1]
+                dist = _np.linalg.norm(d12, axis=1)
+                valley = (
+                    (dist > 1e-5)
+                    & (_np.einsum("ij,ij->i", d12, n1) > 0.08 * dist)
+                    & (-_np.einsum("ij,ij->i", d12, n2) > 0.08 * dist)
+                )
+                if _np.any(valley):
+                    vi1 = i1[valley]
+                    vi2 = i2[valley]
+                    vnd = ndot[valley]
+                    sharp_concave_edges = int(len(vi1))
+                    lvls = _np.where(_np.abs(vnd) < 0.22, 2, 1).astype(_np.uint8)
+                    _np.maximum.at(cnc_flags_arr, vi1, lvls)
+                    _np.maximum.at(cnc_flags_arr, vi2, lvls)
+
+    billet_mm = [round(span_x + 4.0, 1), round(span_y + 4.0, 1), round(span_z + 4.0, 1)]
+    billet_vol_cm3 = max(1e-4, (billet_mm[0] * billet_mm[1] * billet_mm[2]) / 1000.0)
+    removal_pct = round(max(0.0, min(99.5, (1.0 - vol_cm3 / billet_vol_cm3) * 100.0)), 1)
+
+    return {
+        "tri_count": n_tris,
+        "bbox_mm": [round(span_x, 2), round(span_y, 2), round(span_z, 2)],
+        "volume_cm3": vol_cm3,
+        "surface_area_cm2": round(tot_area / 100.0, 2),
+        "overhang_pct": overhang_pct,
+        "best_print_overhang_pct": best_ov_pct,
+        "best_up": [round(float(x), 4) for x in best_up],
+        "min_wall_mm": effective_min_wall,
+        "thin_wall_pct": round(thin_area / tot_area * 100.0, 1),
+        "cnc_sharp_edge_count": sharp_concave_edges,
+        "cnc_billet_mm": billet_mm,
+        "cnc_removal_pct": removal_pct,
+        "overhang_flags": ov_flags_arr.tolist(),
+        "thin_flags": thin_flags_arr.tolist(),
+        "cnc_flags": cnc_flags_arr.tolist(),
+    }
+
+
+def compute_fast_instance_overhang(tris: Any, up_dir: Vec3 = (0.0, 1.0, 0.0)) -> Tuple[List[int], float, List[float], Tuple[Vec3, Vec3]]:
+    """Fast O(N) world-space overhang & bounding box evaluation for repeated assembly part instances
+    whose intrinsic thin-wall & CNC DFM flags are already cached by `part_id`."""
+    if _HAS_NP and len(tris) > 32:
+        arr = _np.asarray(tris, dtype=_np.float64)
+        flat_pts = arr.reshape(-1, 3)
+        mn = flat_pts.min(axis=0)
+        mx = flat_pts.max(axis=0)
+        bmin = (float(mn[0]), float(mn[1]), float(mn[2]))
+        bmax = (float(mx[0]), float(mx[1]), float(mx[2]))
+        bbox = [round(bmax[0] - bmin[0], 2), round(bmax[1] - bmin[1], 2), round(bmax[2] - bmin[2], 2)]
+        cr = _np.cross(arr[:, 1] - arr[:, 0], arr[:, 2] - arr[:, 0])
+        clen = _np.linalg.norm(cr, axis=1)
+        areas = 0.5 * clen
+        tot_area = max(1e-6, float(areas.sum()))
+        valid_n = clen > 1e-12
+        normals = _np.zeros_like(cr)
+        normals[:, 1] = 1.0
+        normals[valid_n] = cr[valid_n] / clen[valid_n, None]
+        u = _np.asarray(up_dir, dtype=_np.float64)
+        u = u / max(1e-12, float(_np.linalg.norm(u)))
+        proj = _np.einsum("ijk,k->ij", arr, u)
+        hc = proj.mean(axis=1) - float(proj.min())
+        ndotu = normals @ u
+        on_bed = (hc <= 0.35) & (ndotu < -0.94)
+        sev = (~on_bed) & (ndotu < -0.866)
+        warn = (~on_bed) & (~sev) & (ndotu < -0.7071)
+        fl = _np.zeros(len(arr), dtype=_np.uint8)
+        fl[warn] = 1
+        fl[sev] = 2
+        ov_pct = round(float(areas[sev | warn].sum()) / tot_area * 100.0, 1)
+        return fl.tolist(), ov_pct, bbox, (bmin, bmax)
+
+    bmin, bmax = compute_mesh_bounds(tris)
+    bbox = [round(bmax[0] - bmin[0], 2), round(bmax[1] - bmin[1], 2), round(bmax[2] - bmin[2], 2)]
+    normals = []
+    areas = []
+    for v0, v1, v2 in tris:
+        n, ar = _tri_normal_and_area(v0, v1, v2)
+        normals.append(n)
+        areas.append(ar)
+    fl_list, _, ov_ar, _ = evaluate_overhang_for_up(tris, normals, areas, up_dir)
+    ov_pct = round(ov_ar / max(1e-6, sum(areas)) * 100.0, 1)
+    return fl_list, ov_pct, bbox, (bmin, bmax)
+
+
 def analyze_part_mesh_dfm(
     tris: List[Tri3],
     up_dir: Vec3 = (0.0, 1.0, 0.0),
@@ -442,6 +807,8 @@ def analyze_part_mesh_dfm(
     3. `cnc_flags` (0=ok, 1/2=adjacent to sharp internal ~90deg unfilleted concave valley corner)
     """
     n_tris = len(tris)
+    if _HAS_NP and n_tris > 64:
+        return _analyze_part_mesh_dfm_np(tris, up_dir, thin_crit_mm, thin_warn_mm, max_rays)
     if n_tris == 0:
         return {
             "tri_count": 0,

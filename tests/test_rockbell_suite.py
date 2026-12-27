@@ -197,7 +197,7 @@ class RockbellAdversarialSuite(unittest.TestCase):
         probe_code = (
             "import json, sys; import rockbell.server; "
             "heavy = ['rockbell.beginner_coach','rockbell.viewer3d','rockbell.mesh_dfm',"
-            "'rockbell.assembly_doctor','rockbell.excel_sync','rockbell.poster',"
+            "'rockbell.cloud_share','rockbell.assembly_doctor','rockbell.excel_sync','rockbell.poster',"
             "'rockbell.exporter','rockbell.guard_and_batch']; "
             "print(json.dumps([m for m in heavy if m in sys.modules]))"
         )
@@ -350,6 +350,57 @@ class RockbellAdversarialSuite(unittest.TestCase):
         html_text = (REPO_ROOT / "rockbell" / "static" / "index.html").read_text(encoding="utf-8")
         bad_inline = re.findall(r'on(?:click|change|input)="[^"\n]*\$\{JSON\.stringify\(', html_text)
         self.assertEqual(bad_inline, [], f"Unescaped JSON.stringify inside double-quoted HTML handler: {bad_inline}")
+
+    def test_mobile_cloud_share_qr_and_rb3d_compression(self):
+        import gzip
+        import json
+        import re
+        import struct
+        from rockbell.cloud_share import (
+            _build_cloud_viewer_shell,
+            encode_qr_matrix,
+            pack_scene_to_rb3d_gzip,
+            render_qr_png_bytes,
+            render_wechat_qr_poster_png,
+        )
+
+        test_url = "https://mcp.edgeone.site/share/wxt2uE2HlwdUDcB_LRXUO"
+        mat = encode_qr_matrix(test_url)
+        self.assertEqual(len(mat), 33)  # Version 4 (33x33) for 52-byte URL
+
+        qr_png = render_qr_png_bytes(test_url, box_px=12, border_modules=4)
+        self.assertGreater(len(qr_png), 400)
+        poster_png = render_wechat_qr_poster_png(test_url, "六自由度机械臂总装")
+        self.assertGreater(len(poster_png), 8000)
+
+        # Verify real optical QR decoding with OpenCV if available
+        try:
+            import cv2
+            import numpy as np
+
+            for blob in (qr_png, poster_png):
+                img = cv2.imdecode(np.frombuffer(blob, dtype=np.uint8), cv2.IMREAD_COLOR)
+                decoded, _, _ = cv2.QRCodeDetector().detectAndDecode(img)
+                self.assertEqual(decoded, test_url)
+        except ImportError:
+            pass
+
+        # Verify 15x-20x binary `.rb3d` compression & cloud viewer shell construction
+        snap = DemoWorkspace().get_snapshot()
+        built = build_interactive_3d_html(snap["doc_title"], snap["sw_version_label"], build_demo_scene_components(snap))
+        m_sc = re.search(r"const\s+SCENE\s*=\s*(\{.*?\});\s*\n", built["html"], re.S)
+        sc_obj = json.loads(m_sc.group(1))
+        rb3d_gz = pack_scene_to_rb3d_gzip(sc_obj)
+        self.assertLess(len(rb3d_gz), len(built["html"].encode("utf-8")) // 4)
+
+        raw_container = gzip.decompress(rb3d_gz)
+        meta_len = struct.unpack_from("<I", raw_container, 0)[0]
+        meta_obj = json.loads(raw_container[4 : 4 + meta_len].decode("utf-8"))
+        self.assertEqual(len(meta_obj["parts"]), built["part_count"])
+
+        shell = _build_cloud_viewer_shell(built["html"], "binary_race", [test_url])
+        self.assertIn("DecompressionStream", shell)
+        self.assertLess(len(shell.encode("utf-8")), 65000)
 
 
 if __name__ == "__main__":

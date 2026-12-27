@@ -1751,11 +1751,13 @@ footer.studio-footer {
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn-orange" onclick="generate3dShowroom(true)">🌐 生成 / 刷新 3D 交互展厅</button>
-              <a id="btnDl3dHtml" class="mini btn-dark" href="#" style="display:none;text-decoration:none;padding:8px 13px;border-radius:8px;font-weight:700;">⬇ 下载单文件 .html</a>
+              <button id="btnShareMobile3d" class="mini btn-dark" onclick="shareMobile3dZeroVpn()" title="免费一键生成手机微信/QQ免VPN直开的 3D 交互网址与扫码海报（手指 360° 旋转、播放运动算例、拖爆炸视图）">📱 手机微信/QQ免VPN直开码</button>
+              <a id="btnDl3dHtml" class="mini" href="#" style="display:none;text-decoration:none;padding:8px 13px;border-radius:8px;font-weight:700;border:1px solid var(--border-strong);background:#fff;color:var(--graphite);">⬇ 下载单文件 .html</a>
               <button class="mini btn-soft" onclick="exportAutoFlatStl()" title="自动搜索最大平稳贴合底面 + 最低 >45° 悬空姿态旋转至切片机 Z=0 贴底输出">🖨️ 自动摆平最大底面导 STL</button>
             </div>
           </div>
 
+          <div id="mobileShareResultBox" style="display:none;margin-bottom:14px;padding:14px 16px;border-radius:11px;background:linear-gradient(135deg,#FFF7ED 0%,#FFFFFF 85%);border:1.5px solid #FDBA74;"></div>
           <div id="flatStlResultBar" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:8px;background:#ECFDF5;border:1px solid #A7F3D0;font-size:13px;color:#065F46;"></div>
 
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:12px;">
@@ -3559,6 +3561,50 @@ async function generate3dShowroom(highlightClashes=true) {
   fr.style.display = 'block';
   fr.src = r.preview_url + '&_t=' + Date.now();
   toast(r.message);
+}
+
+let _lastMobileShareUrl = '';
+async function shareMobile3dZeroVpn() {
+  const box = document.getElementById('mobileShareResultBox');
+  box.style.display = 'block';
+  box.innerHTML = `<div style="font-weight:700;color:var(--orange-hover);">⏳ 正在 20× 极速压缩三维网格与算例，并发布至国内免 VPN 直连节点生成微信/QQ二维码...</div>`;
+  const r = await fetch('/api/share_3d_mobile', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ reuse_last: Boolean(window._v3dLoadedOnce) })
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+
+  if (!r.ok) {
+    box.innerHTML = `<div style="color:var(--crimson);font-weight:700;">❌ 生成手机直开链接失败：${esc(r.error || '网络异常')}</div>`;
+    return toast(r.error || '生成手机直开链接失败', true);
+  }
+  _lastMobileShareUrl = r.share_url || '';
+  box.innerHTML = `
+    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+      <img src="${esc(r.qr_data_uri)}" alt="手机微信QQ扫码直开3D" style="width:136px;height:136px;border-radius:10px;border:2px solid #FB923C;background:#fff;padding:6px;flex-shrink:0;">
+      <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:7px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:15px;color:#9A3412;">📱 手机微信 / QQ 免 VPN 扫码直玩 3D 交互已就绪！</strong>
+          <span class="badge emerald">${esc(r.expiry_label || '国内直连秒开')} · ${esc(r.compressed_kb)} KB</span>
+        </div>
+        <div style="font-size:12.5px;color:var(--ink-secondary);line-height:1.55;">
+          无需装软件、无需注册、无需开 VPN——直接用手机微信/QQ 扫左侧二维码（或把下方网址发到聊天窗口点开），即可单指 360° 旋转、双指缩放、自己点按钮播放<b>运动算例</b>和拖动<b>爆炸视图</b>！
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:2px;">
+          <input id="inpMobileShareUrl" type="text" readonly value="${esc(r.share_url)}" style="flex:1;min-width:220px;font-family:var(--mono);font-size:12px;padding:6px 10px;background:#fff;">
+          <button class="mini btn-orange" onclick="copyMobile3dUrl()">📋 复制手机直开网址</button>
+          <a class="mini btn-dark" href="${esc(r.poster_download_url)}" style="text-decoration:none;padding:6px 11px;border-radius:7px;font-weight:700;">⬇ 下载微信分享扫码卡 (.png)</a>
+          <button class="mini" onclick="document.getElementById('mobileShareResultBox').style.display='none'">收起</button>
+        </div>
+      </div>
+    </div>
+  `;
+  toast(r.message);
+}
+
+function copyMobile3dUrl() {
+  if (!_lastMobileShareUrl) return;
+  navigator.clipboard.writeText(_lastMobileShareUrl).then(() => toast('✅ 已复制手机免 VPN 3D 直开网址，可直接粘贴发微信/QQ！'));
 }
 
 async function exportAutoFlatStl() {

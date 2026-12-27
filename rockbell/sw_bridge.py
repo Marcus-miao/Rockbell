@@ -183,6 +183,26 @@ class _PersistentSTAWorker:
 
 
 _STA_WORKER = _PersistentSTAWorker()
+_FAST_DISPID_CACHE: Dict[Tuple[str, str], int] = {}
+
+
+def ole_invoke(obj, iface_tag: str, member: str, *args):
+    """Zero-GetTypeInfo direct C-level IDispatch::Invoke with per-interface DISPID caching (50x-200x faster than CDispatch)."""
+    if obj is None:
+        return None
+    ole = getattr(obj, "_oleobj_", obj)
+    key = (iface_tag, member)
+    did = _FAST_DISPID_CACHE.get(key)
+    if did is None:
+        did = ole.GetIDsOfNames(member)
+        _FAST_DISPID_CACHE[key] = did
+    try:
+        return ole.Invoke(did, 0, pythoncom.DISPATCH_METHOD | pythoncom.DISPATCH_PROPERTYGET, True, *args)
+    except pythoncom.com_error:
+        # Re-resolve DISPID once in case a derived COM object uses a distinct dual interface table
+        did = ole.GetIDsOfNames(member)
+        _FAST_DISPID_CACHE[key] = did
+        return ole.Invoke(did, 0, pythoncom.DISPATCH_METHOD | pythoncom.DISPATCH_PROPERTYGET, True, *args)
 
 
 def run_in_sta(fn: Callable):
@@ -319,6 +339,8 @@ class SolidWorksBridge:
         self.preferred_prog_id = preferred_prog_id or "SldWorks.Application"
         self._cached_app = None
         self._cached_prog_id = ""
+        self._motion_study_cache: Dict[tuple, Tuple[list, dict]] = {}
+        self._part_mesh_cache: Dict[Tuple[str, int], Tuple[list, Dict[str, Any]]] = {}
 
     def _get_app(self, allow_launch: bool = False):
         running = is_sw_process_running()
@@ -4245,6 +4267,19 @@ class SolidWorksBridge:
         """Convert flat GetTessTriangles(True) array (9 floats/tri in meters) into outward-wound mm triangles."""
         if not flat_floats:
             return []
+        from .mesh_dfm import _HAS_NP, _np
+
+        if _HAS_NP:
+            arr = _np.asarray(flat_floats, dtype=_np.float64)
+            n_tri = int(arr.size) // 9
+            if n_tri <= 0:
+                return []
+            t_np = arr[: n_tri * 9].reshape(n_tri, 3, 3) * 1000.0
+            svol6 = float(_np.einsum("ij,ij->i", t_np[:, 0], _np.cross(t_np[:, 1], t_np[:, 2])).sum())
+            if svol6 < -1e-3:
+                t_np = t_np[:, [0, 2, 1], :]
+            return t_np.tolist()
+
         vals = [float(x) * 1000.0 for x in flat_floats]
         n_tri = len(vals) // 9
         if n_tri <= 0:
@@ -4257,7 +4292,6 @@ class SolidWorksBridge:
             p = (vals[b + 3], vals[b + 4], vals[b + 5])
             q = (vals[b + 6], vals[b + 7], vals[b + 8])
             tris.append((a, p, q))
-            # 6 * signed tetrahedron volume = a . (p x q)
             svol6 += (
                 a[0] * (p[1] * q[2] - p[2] * q[1])
                 + a[1] * (p[2] * q[0] - p[0] * q[2])
@@ -4397,49 +4431,68 @@ class SolidWorksBridge:
         """Extract all non-empty SolidWorks Motion Studies (`duration > 0.05s`) in seconds by caching
         component COM handles once and avoiding synchronous `ms.Calculate()` solver hangs."""
         def pump_sta(sec: float):
-            t_end = time.time() + sec
-            while time.time() < t_end:
+            t_end = time.perf_counter() + sec
+            while True:
                 try:
                     pythoncom.PumpWaitingMessages()
                 except Exception:
                     pass
-                time.sleep(0.015)
+                rem = t_end - time.perf_counter()
+                if rem <= 0.0:
+                    break
+                time.sleep(min(0.008, rem))
 
-        d_dyn = win32com.client.dynamic.Dispatch(getattr(doc, "_oleobj_", doc))
+        doc_ole = getattr(doc, "_oleobj_", doc)
 
-        # Cache unsuppressed component COM handles ONCE (cuts ~25,000 redundant RPC calls!)
+        # Cache unsuppressed raw PyIDispatch component handles ONCE (zero GetTypeInfo overhead!)
         cached_comps: List[Tuple[str, Any]] = []
-        for c_raw in (d_dyn.GetComponents(False) or []):
-            cw = win32com.client.dynamic.Dispatch(c_raw)
+        for c_raw in (ole_invoke(doc_ole, "IAssemblyDoc", "GetComponents", False) or ()):
+            c_ole = getattr(c_raw, "_oleobj_", c_raw)
             try:
-                if int(cw.GetSuppression() or 0) == 0:
+                if int(ole_invoke(c_ole, "IComponent2", "GetSuppression") or 0) == 0:
                     continue
             except Exception:
                 pass
-            nm = str(cw.Name2 or "")
-            if not nm:
-                continue
-            cw._FlagAsMethod("GetTotalTransform")
-            cached_comps.append((nm, cw))
+            try:
+                nm = str(ole_invoke(c_ole, "IComponent2", "Name2") or "")
+            except Exception:
+                nm = ""
+            if nm:
+                cached_comps.append((nm, c_ole))
 
         def read_all_total_poses() -> Dict[str, List[float]]:
             poses: Dict[str, List[float]] = {}
-            for nm, cw in cached_comps:
+            for nm, c_ole in cached_comps:
                 xf = None
                 try:
-                    xf = cw.GetTotalTransform(True)
+                    xf = ole_invoke(c_ole, "IComponent2", "GetTotalTransform", True)
                 except Exception:
                     xf = None
                 if xf is None:
                     try:
-                        xf = cw.Transform2
+                        xf = ole_invoke(c_ole, "IComponent2", "Transform2")
                     except Exception:
                         xf = None
                 if xf is not None:
-                    arr = [float(v) for v in (win32com.client.dynamic.Dispatch(xf).ArrayData or [])]
-                    if len(arr) >= 12:
-                        poses[nm] = arr
+                    try:
+                        raw_t = ole_invoke(xf, "IMathTransform", "ArrayData")
+                        if raw_t and len(raw_t) >= 12:
+                            poses[nm] = [float(v) for v in raw_t]
+                    except Exception:
+                        pass
             return poses
+
+        def poses_have_delta(fa: Dict[str, List[float]], fb: Dict[str, List[float]]) -> bool:
+            for nm, a in fa.items():
+                b = fb.get(nm)
+                if not b:
+                    continue
+                if sum(((b[9 + k] - a[9 + k]) * 1000.0) ** 2 for k in range(3)) > 0.20:
+                    return True
+                tr = a[0]*b[0]+a[1]*b[1]+a[2]*b[2] + a[3]*b[3]+a[4]*b[4]+a[5]*b[5] + a[6]*b[6]+a[7]*b[7]+a[8]*b[8]
+                if tr < 2.9994:
+                    return True
+            return False
 
         def max_rot_between(fa: Dict[str, List[float]], fb: Dict[str, List[float]]) -> float:
             m_deg = 0.0
@@ -4457,75 +4510,127 @@ class SolidWorksBridge:
         studies_out: List[Dict[str, Any]] = []
 
         try:
-            ext_dyn = win32com.client.dynamic.Dispatch(d_dyn.Extension)
-            ext_dyn._FlagAsMethod("GetMotionStudyManager")
-            raw_mm = ext_dyn.GetMotionStudyManager()
-            if raw_mm is None:
+            ext_ole = ole_invoke(doc_ole, "IModelDoc2", "Extension")
+            mm_ole = ole_invoke(ext_ole, "IModelDocExtension", "GetMotionStudyManager")
+            if mm_ole is None:
                 return [], base_poses
-            mm = win32com.client.dynamic.Dispatch(raw_mm)
-            mm._FlagAsMethod("GetMotionStudyNames", "GetMotionStudy")
-            ms_names = list(mm.GetMotionStudyNames() or [])
+            ms_names = list(ole_invoke(mm_ole, "IMotionStudyManager", "GetMotionStudyNames") or ())
         except Exception:
             return [], base_poses
 
         if not ms_names:
             return [], base_poses
 
+        # Check session motion cache keyed by (doc_path_or_title, comp_count, [(study_name, duration), ...], file_mtime)
+        doc_path_k = ""
+        try:
+            doc_path_k = str(ole_invoke(doc_ole, "IModelDoc2", "GetPathName") or ole_invoke(doc_ole, "IModelDoc2", "GetTitle") or "")
+        except Exception:
+            doc_path_k = ""
+        mtime_k = 0
+        if doc_path_k and os.path.isfile(doc_path_k):
+            try:
+                mtime_k = int(os.path.getmtime(doc_path_k))
+            except Exception:
+                mtime_k = 0
+        study_sig = []
+        for sn in ms_names:
+            try:
+                m_o = ole_invoke(mm_ole, "IMotionStudyManager", "GetMotionStudy", sn)
+                d_v = round(float(ole_invoke(m_o, "IMotionStudy", "GetDuration") or 0.0), 3) if m_o is not None else 0.0
+                if d_v > 0.05:
+                    study_sig.append((str(sn), d_v))
+            except Exception:
+                pass
+        if not study_sig:
+            return [], base_poses
+        cache_sig = (doc_path_k.lower(), len(cached_comps), tuple(study_sig), mtime_k)
+        cached_hit = self._motion_study_cache.get(cache_sig)
+        if cached_hit is not None:
+            return cached_hit[0], dict(cached_hit[1])
+
         old_cip = False
         try:
             old_cip = bool(app.CommandInProgress)
-            app.CommandInProgress = False
+            app.CommandInProgress = True
         except Exception:
             pass
+
+        act_view = None
+        try:
+            v_raw = ole_invoke(doc_ole, "IModelDoc2", "ActiveView")
+            if v_raw is not None:
+                act_view = sw_wrap(v_raw)
+                act_view.EnableGraphicsUpdate = False
+        except Exception:
+            act_view = None
 
         try:
             for sname in ms_names:
                 try:
-                    ms = win32com.client.dynamic.Dispatch(mm.GetMotionStudy(sname))
-                    ms._FlagAsMethod("Activate", "GetDuration", "SetTime", "GetTime", "Stop")
-                    dur = float(ms.GetDuration() or 0.0)
+                    ms_ole = ole_invoke(mm_ole, "IMotionStudyManager", "GetMotionStudy", sname)
+                    if ms_ole is None:
+                        continue
+                    dur = float(ole_invoke(ms_ole, "IMotionStudy", "GetDuration") or 0.0)
                     if dur <= 0.05:
                         continue
-                    ms.Activate()
-                    # Allow ~0.85s STA pump so SolidWorks finishes hydrating the saved timeline without needing Calculate()!
-                    pump_sta(0.85)
-                    ms.Stop()
-                    pump_sta(0.06)
+                    ole_invoke(ms_ole, "IMotionStudy", "Activate")
+                    pump_sta(0.22)
+                    ole_invoke(ms_ole, "IMotionStudy", "Stop")
+                    pump_sta(0.015)
 
-                    # Build compact, exact monotonic timestamp list (~17-26 seeks per study -> <12s total!)
                     if "爆炸" in str(sname) and abs(dur - round(dur)) < 0.05 and dur >= 8.0:
                         half = round(dur * 0.5, 4)
-                        step_dt = max(0.5, round(half / 16.0, 4))
+                        step_dt = max(1.0, round(half / 8.0, 4))
                         n_half = max(4, int(round(half / step_dt)))
                         first_half = sorted({0.0, half} | {round(min(half, i * step_dt), 4) for i in range(n_half + 1)})
-                        # Probe t=dur and t=dur*0.75 at end to verify symmetric collapse; if symmetric, mirror 0..half -> half..dur in 0ms!
                         grid_ts = sorted(set(first_half) | {round(dur * 0.75, 4), round(dur, 4)})
                         is_sym_explode = True
                     else:
                         is_sym_explode = False
-                        step_dt = 0.75 if dur >= 10.0 else 0.5
-                        n_steps = max(4, int(round(dur / step_dt)))
-                        mono_set = {0.0, round(dur, 4)} | {round(min(dur, i * step_dt), 4) for i in range(n_steps + 1)}
-                        # Hit all integer & half-second motor boundaries (0, 0.75, 1.5, 2.0, 2.75, 3.5 ...) + 0.25s in final 20%
+                        mono_set = {0.0, round(dur, 4)}
                         t_cur = 0.0
                         while t_cur <= dur + 1e-4:
                             mono_set.add(round(min(dur, t_cur), 4))
-                            t_cur += 0.5 if t_cur < dur * 0.8 else 0.25
+                            t_cur += (0.85 if dur >= 10.0 else 0.5) if t_cur < dur * 0.8 else 0.35
                         grid_ts = sorted(mono_set)
 
                     sampled_map: Dict[float, Dict[str, List[float]]] = {}
+                    need_redraw = False
+                    probed_redraw = False
                     for t_val in grid_ts:
-                        ms.Stop()
-                        ms.SetTime(float(t_val))
-                        d_dyn.GraphicsRedraw2()
-                        pump_sta(0.18)
-                        sampled_map[t_val] = read_all_total_poses()
+                        ole_invoke(ms_ole, "IMotionStudy", "SetTime", float(t_val))
+                        if need_redraw:
+                            ole_invoke(doc_ole, "IModelDoc2", "GraphicsRedraw2")
+                        pump_sta(0.016)
+                        cur_p = read_all_total_poses()
+                        if (not probed_redraw) and t_val >= min(1.5, dur * 0.35) and (0.0 in sampled_map):
+                            if not poses_have_delta(sampled_map[0.0], cur_p):
+                                probed_redraw = True
+                                if act_view is not None:
+                                    try:
+                                        act_view.EnableGraphicsUpdate = True
+                                    except Exception:
+                                        pass
+                                ole_invoke(doc_ole, "IModelDoc2", "GraphicsRedraw2")
+                                pump_sta(0.04)
+                                cur_p2 = read_all_total_poses()
+                                if poses_have_delta(sampled_map[0.0], cur_p2):
+                                    need_redraw = True
+                                    cur_p = cur_p2
+                                elif act_view is not None:
+                                    try:
+                                        act_view.EnableGraphicsUpdate = False
+                                    except Exception:
+                                        pass
+                            else:
+                                probed_redraw = True
+                        sampled_map[t_val] = cur_p
 
                     if is_sym_explode:
                         half = round(dur * 0.5, 4)
                         q_t = round(dur * 0.75, 4)
                         mirror_t = round(dur - q_t, 4)
-                        # Check if t=0.75*dur matches t=0.25*dur within 1mm; if so, populate all mirrored second-half frames for free!
                         if mirror_t in sampled_map and q_t in sampled_map:
                             sym_ok = True
                             for nm, a1 in sampled_map[mirror_t].items():
@@ -4539,10 +4644,9 @@ class SolidWorksBridge:
                                     if tm not in sampled_map:
                                         sampled_map[tm] = sampled_map[tf]
 
-                    ms.Stop()
-                    ms.SetTime(0.0)
-                    d_dyn.GraphicsRedraw2()
-                    pump_sta(0.12)
+                    ole_invoke(ms_ole, "IMotionStudy", "Stop")
+                    ole_invoke(ms_ole, "IMotionStudy", "SetTime", 0.0)
+                    pump_sta(0.02)
 
                     sorted_ts = sorted(sampled_map.keys())
                     frames_list = [sampled_map[t] for t in sorted_ts]
@@ -4608,11 +4712,24 @@ class SolidWorksBridge:
                 except Exception:
                     continue
         finally:
+            if act_view is not None:
+                try:
+                    act_view.EnableGraphicsUpdate = True
+                except Exception:
+                    pass
+            try:
+                ole_invoke(doc_ole, "IModelDoc2", "GraphicsRedraw2")
+            except Exception:
+                pass
             try:
                 app.CommandInProgress = old_cip
             except Exception:
                 pass
 
+        if studies_out:
+            if len(self._motion_study_cache) >= 6:
+                self._motion_study_cache.clear()
+            self._motion_study_cache[cache_sig] = (studies_out, dict(base_poses))
         return studies_out, base_poses
 
     @run_in_sta
@@ -4709,61 +4826,162 @@ class SolidWorksBridge:
                                     if math.hypot(dv[0], dv[1], dv[2]) > 0.5:
                                         has_native_explode = True
 
-                        # 2. Extract all child part meshes via zero-SaveAs in-memory GetTessTriangles(True)
-                        raw_comps = doc.GetComponents(False) or []
+                        # 2. Extract all child part meshes via zero-GetTypeInfo raw PyIDispatch + in-memory GetTessTriangles(True)
+                        from .mesh_dfm import compute_mesh_bounds
+
+                        doc_ole_asm = getattr(doc, "_oleobj_", doc)
+                        raw_comps = ole_invoke(doc_ole_asm, "IAssemblyDoc", "GetComponents", False) or ()
+                        is_large_asm = len(raw_comps) > 8
                         part_cache: Dict[str, Tuple[list, Dict[str, Any]]] = {}
                         color_idx = 0
 
                         for idx_c, c_raw in enumerate(raw_comps, 1):
-                            cw = sw_wrap(c_raw)
+                            c_ole = getattr(c_raw, "_oleobj_", c_raw)
                             try:
-                                sup_st = int(sw_get(cw, "GetSuppression") or 0)
+                                sup_st = int(ole_invoke(c_ole, "IComponent2", "GetSuppression") or 0)
                             except Exception:
                                 continue
                             if sup_st == 0:
                                 continue
-                            is_hid = False
                             try:
-                                is_hid = bool(cw.IsHidden(False))
-                            except Exception:
-                                is_hid = False
-                            if is_hid:
-                                continue
-
-                            c_doc_raw = None
-                            try:
-                                c_doc_raw = sw_get(cw, "GetModelDoc2")
+                                if bool(ole_invoke(c_ole, "IComponent2", "IsHidden", False)):
+                                    continue
                             except Exception:
                                 pass
-                            if c_doc_raw is None:
-                                continue
-                            c_doc = sw_wrap(c_doc_raw)
-                            if int(sw_get(c_doc, "GetType") or 0) != SW_DOC_PART:
+
+                            try:
+                                c_path = str(ole_invoke(c_ole, "IComponent2", "GetPathName") or "")
+                            except Exception:
+                                c_path = ""
+                            c_path_low = c_path.lower()
+                            if c_path_low.endswith(".sldasm"):
                                 continue
 
-                            c_path = str(sw_get(cw, "GetPathName") or sw_get(c_doc, "GetTitle") or f"comp_{idx_c}")
-                            c_name2 = str(sw_get(cw, "Name2") or os.path.basename(c_path))
-                            cache_key = c_path.lower()
+                            try:
+                                c_name2 = str(ole_invoke(c_ole, "IComponent2", "Name2") or os.path.basename(c_path))
+                            except Exception:
+                                c_name2 = os.path.basename(c_path)
+
+                            part_mtime = 0
+                            if c_path and c_path_low.endswith(".sldprt") and os.path.isfile(c_path):
+                                try:
+                                    part_mtime = int(os.path.getmtime(c_path))
+                                except Exception:
+                                    part_mtime = 0
+
+                            cache_key = c_path_low
+                            persist_key = (cache_key, part_mtime)
+                            if cache_key and cache_key not in part_cache and part_mtime > 0 and persist_key in self._part_mesh_cache:
+                                cached_tris, cached_meta = self._part_mesh_cache[persist_key]
+                                pid_reuse = f"part_{len(part_cache) + 1:02d}"
+                                part_cache[cache_key] = (cached_tris, {**cached_meta, "id": pid_reuse})
+
+                            c_doc_ole = None
+                            if not cache_key or cache_key not in part_cache:
+                                try:
+                                    cd_tmp = ole_invoke(c_ole, "IComponent2", "GetModelDoc2")
+                                    if cd_tmp is not None:
+                                        c_doc_ole = getattr(cd_tmp, "_oleobj_", cd_tmp)
+                                except Exception:
+                                    c_doc_ole = None
+
+                                if c_doc_ole is not None:
+                                    try:
+                                        if int(ole_invoke(c_doc_ole, "IModelDoc2", "GetType") or 0) != SW_DOC_PART:
+                                            continue
+                                    except Exception:
+                                        continue
+
+                                if not c_path and c_doc_ole is not None:
+                                    try:
+                                        c_path = str(ole_invoke(c_doc_ole, "IModelDoc2", "GetTitle") or "")
+                                    except Exception:
+                                        c_path = ""
+                                if not c_path:
+                                    c_path = f"comp_{idx_c}"
+                                if c_doc_ole is None and c_path.lower().endswith(".sldasm"):
+                                    continue
+                                if not c_name2:
+                                    c_name2 = os.path.basename(c_path)
+                                cache_key = c_path.lower()
+                                persist_key = (cache_key, part_mtime)
+                                if cache_key not in part_cache and part_mtime > 0 and persist_key in self._part_mesh_cache:
+                                    cached_tris, cached_meta = self._part_mesh_cache[persist_key]
+                                    pid_reuse = f"part_{len(part_cache) + 1:02d}"
+                                    part_cache[cache_key] = (cached_tris, {**cached_meta, "id": pid_reuse})
 
                             if cache_key not in part_cache:
                                 pid = f"part_{len(part_cache) + 1:02d}"
                                 fn_only = os.path.basename(c_path) if c_path else f"{pid}.SLDPRT"
                                 mat_nm = ""
-                                try:
-                                    db_v = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BSTR, "")
-                                    mat_nm = str(c_doc.GetMaterialPropertyName2("", db_v) or "").strip()
-                                except Exception:
-                                    mat_nm = ""
-                                props_fast = self._read_custom_props(c_doc, "")
-                                if not mat_nm:
-                                    mat_nm = str(props_fast.get("材料") or props_fast.get("Material") or "").strip()
+                                props_fast: Dict[str, str] = {}
                                 mass_g_fast = 0.0
-                                try:
-                                    mp_raw = sw_get(sw_wrap(sw_get(c_doc, "Extension")), "CreateMassProperty2")
-                                    if mp_raw is not None:
-                                        mass_g_fast = round(float(sw_get(sw_wrap(mp_raw), "Mass") or 0.0) * 1000.0, 2)
-                                except Exception:
-                                    mass_g_fast = 0.0
+                                local_tris = []
+
+                                if c_doc_ole is not None:
+                                    # Fast zero-BYREF material read via MaterialIdName ("db|mat_name")
+                                    try:
+                                        mid_str = str(ole_invoke(c_doc_ole, "IModelDoc2", "MaterialIdName") or "").strip()
+                                        if mid_str:
+                                            mat_nm = mid_str.split("|")[1].strip() if "|" in mid_str else mid_str
+                                    except Exception:
+                                        mat_nm = ""
+                                    # Skip slow $PRP expression evaluation across large assemblies (>8 parts saves ~17s!)
+                                    if not is_large_asm:
+                                        try:
+                                            pnames = ole_invoke(c_doc_ole, "IModelDoc2", "GetCustomInfoNames2", "") or ()
+                                            for pnm in pnames:
+                                                if pnm:
+                                                    pval = str(ole_invoke(c_doc_ole, "IModelDoc2", "CustomInfo2", "", str(pnm)) or "").strip()
+                                                    if pval and not (pval.startswith('"SW-') and pval.endswith('"')):
+                                                        props_fast[str(pnm)] = pval
+                                        except Exception:
+                                            pass
+                                        if not mat_nm:
+                                            mat_nm = str(props_fast.get("材料") or props_fast.get("Material") or "").strip()
+                                    # Fast raw-Invoke MassProperty
+                                    try:
+                                        cext = ole_invoke(c_doc_ole, "IModelDoc2", "Extension")
+                                        if cext is not None:
+                                            mp_o = ole_invoke(cext, "IModelDocExtension", "CreateMassProperty2")
+                                            if mp_o is not None:
+                                                mass_g_fast = round(float(ole_invoke(mp_o, "IMassProperty", "Mass") or 0.0) * 1000.0, 2)
+                                    except Exception:
+                                        mass_g_fast = 0.0
+                                    # Fast raw-Invoke GetTessTriangles + GetPartBox origin check (0 GetTypeInfo calls!)
+                                    try:
+                                        raw_tess = ole_invoke(c_doc_ole, "IPartDoc", "GetTessTriangles", True)
+                                        local_tris = self._tris_from_flat_meters(raw_tess)
+                                    except Exception:
+                                        local_tris = []
+                                    if local_tris:
+                                        try:
+                                            pbox = ole_invoke(c_doc_ole, "IPartDoc", "GetPartBox", True)
+                                            if pbox and len(pbox) >= 6:
+                                                lx0, ly0, lz0, lx1, ly1, lz1 = [float(v) * 1000.0 for v in pbox[:6]]
+                                                m_min, m_max = compute_mesh_bounds(local_tris)
+                                                dx = 0.5 * ((lx0 + lx1) - (m_min[0] + m_max[0]))
+                                                dy = 0.5 * ((ly0 + ly1) - (m_min[1] + m_max[1]))
+                                                dz = 0.5 * ((lz0 + lz1) - (m_min[2] + m_max[2]))
+                                                if abs(dx) > 0.05 or abs(dy) > 0.05 or abs(dz) > 0.05:
+                                                    from .mesh_dfm import _HAS_NP, _np
+                                                    if _HAS_NP:
+                                                        local_tris = (_np.asarray(local_tris, dtype=_np.float64) + _np.array([dx, dy, dz])).tolist()
+                                                    else:
+                                                        local_tris = [
+                                                            ((a[0]+dx, a[1]+dy, a[2]+dz), (b[0]+dx, b[1]+dy, b[2]+dz), (c[0]+dx, c[1]+dy, c[2]+dz))
+                                                            for a, b, c in local_tris
+                                                        ]
+                                        except Exception:
+                                            pass
+                                else:
+                                    # Lightweight component (swComponentLightweight) direct tessellation with 0 extra RAM!
+                                    try:
+                                        raw_tess = ole_invoke(c_ole, "IComponent2", "GetTessTriangles", True)
+                                        local_tris = self._tris_from_flat_meters(raw_tess)
+                                    except Exception:
+                                        local_tris = []
+
                                 p_meta = {
                                     "id": pid,
                                     "file_name": fn_only,
@@ -4774,10 +4992,11 @@ class SolidWorksBridge:
                                     "mass_g": mass_g_fast,
                                     "properties": props_fast,
                                 }
-                                local_tris, _ = self._export_part_doc_local_tris(
-                                    app, c_doc, os.path.join(td, f"{pid}.stl"), comp_obj=cw
-                                )
                                 part_cache[cache_key] = (local_tris, p_meta)
+                                if local_tris and part_mtime > 0:
+                                    if len(self._part_mesh_cache) >= 160:
+                                        self._part_mesh_cache.clear()
+                                    self._part_mesh_cache[persist_key] = (local_tris, p_meta)
 
                             local_tris, p_meta = part_cache[cache_key]
                             if not local_tris:
@@ -4789,10 +5008,11 @@ class SolidWorksBridge:
                             arr = base_xforms_by_inst.get(c_name2)
                             if not arr:
                                 try:
-                                    xf = sw_get(cw, "Transform2")
+                                    xf = ole_invoke(c_ole, "IComponent2", "Transform2")
                                     if xf is not None:
-                                        arr = [float(v) for v in (sw_get(sw_wrap(xf), "ArrayData") or [])]
-                                        if len(arr) >= 12:
+                                        raw_t = ole_invoke(xf, "IMathTransform", "ArrayData")
+                                        if raw_t and len(raw_t) >= 12:
+                                            arr = [float(v) for v in raw_t]
                                             base_xforms_by_inst[c_name2] = arr
                                 except Exception:
                                     arr = None

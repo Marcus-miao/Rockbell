@@ -46,6 +46,8 @@ class AppState:
         self._batch_mgr = None
         self.last_clash_names: list = []
         self.last_interferences: list = []
+        self.last_3d_html: str = ""
+        self.last_3d_title: str = ""
 
     @property
     def snapshots(self):
@@ -910,6 +912,8 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 out_fp = out_sub / fn_html
                 html_bytes = built["html"].encode("utf-8")
                 out_fp.write_bytes(html_bytes)
+                _STATE.last_3d_html = built["html"]
+                _STATE.last_3d_title = doc_title
                 rel_q = urllib.parse.quote(f"showroom3d/{fn_html}")
                 self.send_json({
                     "ok": True,
@@ -920,6 +924,72 @@ class RockbellHandler(BaseHTTPRequestHandler):
                     "preview_url": f"/api/download?file={rel_q}",
                     "download_url": f"/api/download?file={rel_q}&dl=1",
                     "message": f"已生成零外链单文件 3D 交互展厅：{fn_html}（{round(len(html_bytes)/1024.0, 1)} KB · 断网双击即开）",
+                })
+                return
+
+            if path == "/api/share_3d_mobile":
+                if not self._require_module("viewer3d"):
+                    return
+                from .cloud_share import publish_mobile_3d_share
+                from .mesh_dfm import build_demo_scene_components
+                from .viewer3d import build_interactive_3d_html
+
+                reuse = bool(payload.get("reuse_last", True))
+                if reuse and _STATE.last_3d_html:
+                    v_html = _STATE.last_3d_html
+                    doc_title = _STATE.last_3d_title or "Rockbell 3D 模型"
+                else:
+                    if _STATE.mode == "live":
+                        scene_res = _STATE.bridge.export_scene_meshes_for_viewer(
+                            target_path=str(payload.get("file_path") or ""),
+                            clash_names=_STATE.last_clash_names,
+                        )
+                        doc_title = scene_res["doc_title"]
+                        built = build_interactive_3d_html(
+                            doc_title=doc_title,
+                            sw_version_label=scene_res["sw_version_label"],
+                            scene_items=scene_res["scene_items"],
+                            interferences=_STATE.last_interferences,
+                            raw_motion_studies=scene_res.get("raw_motion_studies"),
+                            base_xforms_by_inst=scene_res.get("base_xforms_by_inst"),
+                            has_native_explode=bool(scene_res.get("has_native_explode", False)),
+                        )
+                    else:
+                        snap = _STATE.demo_ws.get_snapshot()
+                        doc_title = snap.get("doc_title") or "RC-2026_四轮巡检小车总装.SLDASM"
+                        built = build_interactive_3d_html(
+                            doc_title=doc_title,
+                            sw_version_label=snap.get("sw_version_label") or "Demo 离线仿真模式",
+                            scene_items=build_demo_scene_components(snap, clash_part_ids=["part_01", "part_05"]),
+                            interferences=_STATE.demo_ws.asm_doctor_state.get("interferences") or [],
+                        )
+                    v_html = built["html"]
+                    _STATE.last_3d_html = v_html
+                    _STATE.last_3d_title = doc_title
+
+                ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                stem = _safe_stem(os.path.splitext(doc_title)[0])
+                out_sub = EXPORTS_DIR / "showroom3d"
+                out_sub.mkdir(parents=True, exist_ok=True)
+                poster_fn = f"Rockbell_手机免VPN扫码卡_{stem}_{ts}.png"
+                poster_fp = out_sub / poster_fn
+
+                prefer_git = bool(payload.get("prefer_permanent_git", True))
+                res_sh = publish_mobile_3d_share(
+                    viewer_html=v_html,
+                    doc_title=doc_title,
+                    repo_dir=str(ROOT_DIR),
+                    prefer_permanent_git=prefer_git,
+                    out_poster_path=str(poster_fp),
+                )
+                rel_p = urllib.parse.quote(f"showroom3d/{poster_fn}")
+                self.send_json({
+                    **res_sh,
+                    "doc_title": doc_title,
+                    "poster_file": poster_fn,
+                    "poster_url": f"/api/download?file={rel_p}",
+                    "poster_download_url": f"/api/download?file={rel_p}&dl=1",
+                    "message": f"✅ 已生成手机微信/QQ免VPN直开 3D 交互链接与扫码海报（压缩后仅 {res_sh['compressed_kb']} KB · {res_sh['expiry_label']}）！",
                 })
                 return
 
