@@ -25,7 +25,9 @@ from .constants import (
     SW_DOC_DRAWING,
     SW_DOC_PART,
     SW_KNOWN_PROGIDS,
+    SW_OPEN_DOC_READONLY,
     SW_OPEN_DOC_SILENT,
+    SW_SKETCH_UNDER_DEFINED,
     SW_UNIT_MMGS,
 )
 
@@ -684,7 +686,11 @@ class SolidWorksBridge:
                 return sw_wrap(opened), True
         if active is not None:
             return sw_wrap(active), False
-        raise SWBridgeError(f"无法在 SolidWorks 中找到或打开模型：{target_path}")
+        raise SWBridgeError(
+            "SolidWorks 当前未打开任何零件或装配体文档！请先在 SolidWorks 中打开模型（或在『建模步骤向导』第 1 步新建零件）。"
+            if not target_path
+            else f"无法在 SolidWorks 中找到或打开模型：{target_path}"
+        )
 
     @run_in_sta
     def locate_and_highlight(self, file_path: str, feature_name: str = "") -> str:
@@ -841,6 +847,13 @@ class SolidWorksBridge:
             os.makedirs(os.path.dirname(dst_out_path), exist_ok=True)
             doc, opened_temp = self._resolve_doc_by_path(app, src_model_path)
             ok = False
+            old_asm_stl_one = None
+            if dst_out_path.lower().endswith(".stl") and int(sw_get(doc, "GetType") or 0) == SW_DOC_ASSEMBLY:
+                try:
+                    old_asm_stl_one = bool(app.GetUserPreferenceToggle(70))  # swSTLComponentsIntoOneFile
+                    app.SetUserPreferenceToggle(70, True)
+                except Exception:
+                    old_asm_stl_one = None
             try:
                 if flat_pattern_dxf and dst_out_path.lower().endswith((".dxf", ".dwg")):
                     src_p = str(sw_get(doc, "GetPathName") or src_model_path)
@@ -862,6 +875,11 @@ class SolidWorksBridge:
                     doc.SaveAs(dst_out_path)
                     ok = os.path.exists(dst_out_path) and os.path.getsize(dst_out_path) > 0
             finally:
+                if old_asm_stl_one is not None:
+                    try:
+                        app.SetUserPreferenceToggle(70, old_asm_stl_one)
+                    except Exception:
+                        pass
                 if opened_temp:
                     app.CloseDoc(str(sw_get(doc, "GetTitle") or ""))
             return os.path.exists(dst_out_path) and os.path.getsize(dst_out_path) > 0
@@ -1310,15 +1328,12 @@ class SolidWorksBridge:
                             continue
 
                     is_orphan = is_sketch and not has_children
-                    has_warn = False
-                    try:
-                        warn_var = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, False)
-                        err_code = int(fw.GetErrorCode2(warn_var) or 0)
-                        has_warn = err_code != 0
-                    except Exception:
-                        pass
+                    ec_f, iw_f = self._safe_feat_error_code(fw)
+                    has_warn = (ec_f != 0) or iw_f
 
                     label_info = _SW_TYPE_LABELS.get(tn, (tn or "三维特征", "结构特征", "局部特征"))
+                    if tn == "ICE" and any(k in nm for k in ("凸台", "轮毂", "底座", "立板", "圆筒", "凸耳", "Boss", "基体")):
+                        label_info = _SW_TYPE_LABELS["Extrusion"]
                     type_label, first_role, next_role = label_info
                     is_def = bool(_DEFAULT_FEAT_NAME_RE.match(nm.strip()))
 
@@ -1365,6 +1380,11 @@ class SolidWorksBridge:
                     "orphan_sketch_count": sum(1 for f in items if f["is_orphan_sketch"]),
                 }
             finally:
+                if old_asm_stl_one is not None:
+                    try:
+                        app.SetUserPreferenceToggle(70, old_asm_stl_one)
+                    except Exception:
+                        pass
                 if opened_temp:
                     app.CloseDoc(str(sw_get(doc, "GetTitle") or ""))
 
@@ -1450,6 +1470,11 @@ class SolidWorksBridge:
                 if os.path.exists(str(sw_get(doc, "GetPathName") or "")):
                     self._save_doc_silent(doc)
             finally:
+                if old_asm_stl_one is not None:
+                    try:
+                        app.SetUserPreferenceToggle(70, old_asm_stl_one)
+                    except Exception:
+                        pass
                 if opened_temp:
                     app.CloseDoc(str(sw_get(doc, "GetTitle") or ""))
 
@@ -2313,6 +2338,40 @@ class SolidWorksBridge:
             box6 = (-0.03, -0.03, -0.03, 0.03, 0.03, 0.03)
         return bodies, box6, edge_records
 
+    def _probe_local_surface_coord(self, bodies: list, axis: str, c1: float, c2: float, want_max: bool, fallback: float) -> float:
+        """Find the true local solid surface coordinate along `axis` ('x'|'y'|'z') at cross-section point `(c1, c2)`.
+        Prevents blind holes/counterbores on stepped L/U/T/flanged parts from starting in empty air at global `ymax`!"""
+        planar_hits = []
+        any_hits = []
+        tol = 0.00025
+        for bd_raw in (bodies or []):
+            bd = sw_wrap(bd_raw)
+            for fc_raw in (sw_get(bd, "GetFaces") or []):
+                fc = sw_wrap(fc_raw)
+                fb = sw_get(fc, "GetBox")
+                if not fb or len(fb) < 6:
+                    continue
+                fx0, fy0, fz0, fx1, fy1, fz1 = [float(v) for v in fb[:6]]
+                if axis == "y":
+                    if (fx0 - tol <= c1 <= fx1 + tol) and (fz0 - tol <= c2 <= fz1 + tol):
+                        any_hits.extend([fy0, fy1])
+                        if abs(fy1 - fy0) < 0.0006:
+                            planar_hits.append(0.5 * (fy0 + fy1))
+                elif axis == "x":
+                    if (fy0 - tol <= c1 <= fy1 + tol) and (fz0 - tol <= c2 <= fz1 + tol):
+                        any_hits.extend([fx0, fx1])
+                        if abs(fx1 - fx0) < 0.0006:
+                            planar_hits.append(0.5 * (fx0 + fx1))
+                else:
+                    if (fx0 - tol <= c1 <= fx1 + tol) and (fy0 - tol <= c2 <= fy1 + tol):
+                        any_hits.extend([fz0, fz1])
+                        if abs(fz1 - fz0) < 0.0006:
+                            planar_hits.append(0.5 * (fz0 + fz1))
+        hits = planar_hits if len(planar_hits) >= 2 else any_hits
+        if not hits:
+            return fallback
+        return max(hits) if want_max else min(hits)
+
     def _detect_primary_cylinder_axis(self, edge_records: list) -> str:
         """Detect dominant rotational axis ('x', 'y', or 'z') of a cylindrical/revolved part."""
         votes = {"x": 0.0, "y": 0.0, "z": 0.0}
@@ -2737,6 +2796,8 @@ class SolidWorksBridge:
             or (op == "add_cylinder_boss" and str(op_cfg.get("position") or "") in ("end_a", "end_b"))
         )
         bodies, box6, edge_records = self._get_true_solid_box_and_edges(doc, need_edges=need_edges)
+        if not bodies:
+            raise SWBridgeError("当前打开的是空白零件（还没有任何三维实体）！请先在【第 1 步】生成主基体，再来【下一步】叠加特征。")
         xmin, ymin, zmin, xmax, ymax, zmax = box6
         cx, cy, cz = (xmin + xmax) / 2.0, (ymin + ymax) / 2.0, (zmin + zmax) / 2.0
         span_x, span_y, span_z = max(0.004, xmax - xmin), max(0.004, ymax - ymin), max(0.004, zmax - zmin)
@@ -2857,16 +2918,28 @@ class SolidWorksBridge:
                     sk_mgr.CreateCircleByRadius(hx, -hz, 0.0, hd_m / 2.0)
                 self._finish_sketch_fully_defined(doc, sk_mgr)
 
+                hx0, hz0 = pts_xz[0]
+                local_top_y = self._probe_local_surface_coord(bodies, "y", hx0, hz0, True, ymax)
+                local_bot_y = self._probe_local_surface_coord(bodies, "y", hx0, hz0, False, ymin)
+
                 if depth_m > 0.0003:
+                    local_thick_mm = max(0.5, (local_top_y - local_bot_y) * 1000.0)
+                    if (depth_m * 1000.0) > local_thick_mm + 0.35:
+                        # Clean up unconsumed sketch before raising friendly millimeter error!
+                        doc.ClearSelection2(True)
+                        raise SWBridgeError(
+                            f"盲孔深度超出该位置实际板厚：打孔位置处实体厚度为 {local_thick_mm:.1f} mm，"
+                            f"而盲孔深度为 {depth_m * 1000.0:g} mm（会直接打穿底面）！若要打穿请写『通孔』，留底盲孔请改小深度。"
+                        )
                     if entry == "bottom":
-                        created_feat = self._cut_blind_from_coord(ft_mgr, ymin, depth_m, True)
+                        created_feat = self._cut_blind_from_coord(ft_mgr, local_bot_y, depth_m, True)
                         feat_label = f"底面盲孔或止口Ø{hd_m*1000:g}"
                     else:
-                        created_feat = self._cut_blind_from_coord(ft_mgr, ymax, depth_m, False)
+                        created_feat = self._cut_blind_from_coord(ft_mgr, local_top_y, depth_m, False)
                         feat_label = f"顶面盲孔Ø{hd_m*1000:g}"
                 elif only_wall:
                     wall_cut = min(span_y * 0.45, 0.012)
-                    created_feat = self._cut_blind_from_coord(ft_mgr, ymax, wall_cut, False)
+                    created_feat = self._cut_blind_from_coord(ft_mgr, local_top_y, wall_cut, False)
                     feat_label = f"顶盖通孔Ø{hd_m*1000:g}"
                 else:
                     created_feat = self._cut_through_all_both(ft_mgr)
@@ -2878,9 +2951,9 @@ class SolidWorksBridge:
                         sk_mgr.CreateCircleByRadius(hx, -hz, 0.0, cb_d_m / 2.0)
                     self._finish_sketch_fully_defined(doc, sk_mgr)
                     fcb = (
-                        self._cut_blind_from_coord(ft_mgr, ymin, cb_h_m, True)
+                        self._cut_blind_from_coord(ft_mgr, local_bot_y, cb_h_m, True)
                         if entry == "bottom"
-                        else self._cut_blind_from_coord(ft_mgr, ymax, cb_h_m, False)
+                        else self._cut_blind_from_coord(ft_mgr, local_top_y, cb_h_m, False)
                     )
                     if fcb is not None:
                         extra_created.append((f"台阶沉头孔Ø{cb_d_m*1000:g}", fcb))
@@ -3859,14 +3932,8 @@ class SolidWorksBridge:
 
         fw_new = sw_wrap(created_feat)
         # Guard against SolidWorks creating a Red-X rebuild-error feature in the tree!
-        err_code = 0
-        try:
-            is_warn = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, False)
-            err_code = int(fw_new.GetErrorCode2(is_warn) or 0)
-            if bool(is_warn.value):
-                err_code = 0
-        except Exception:
-            err_code = 0
+        ec_new, iw_new = self._safe_feat_error_code(fw_new)
+        err_code = 0 if iw_new else ec_new
         if err_code != 0:
             try:
                 doc.ClearSelection2(True)
@@ -3940,6 +4007,30 @@ class SolidWorksBridge:
             if not feats:
                 raise SWBridgeError("当前零件没有任何可撤销的特征。")
             last_nm, _, last_fw = feats[-1]
+            absorbed_sk_names = set()
+            try:
+                sub = sw_get(last_fw, "GetFirstSubFeature")
+                sg = 0
+                while sub is not None and sg < 50:
+                    sg += 1
+                    sfw = sw_wrap(sub)
+                    if str(sw_get(sfw, "GetTypeName2") or "") in ("ProfileFeature", "3DProfileFeature"):
+                        snm = str(sw_get(sfw, "Name") or "")
+                        if snm:
+                            absorbed_sk_names.add(snm)
+                    sub = sw_get(sfw, "GetNextSubFeature")
+            except Exception:
+                pass
+            try:
+                for p_raw in (sw_get(last_fw, "GetParents") or []):
+                    pw = sw_wrap(p_raw)
+                    if str(sw_get(pw, "GetTypeName2") or "") in ("ProfileFeature", "3DProfileFeature"):
+                        pnm = str(sw_get(pw, "Name") or "")
+                        if pnm:
+                            absorbed_sk_names.add(pnm)
+            except Exception:
+                pass
+
             doc.ClearSelection2(True)
             ext = sw_wrap(sw_get(doc, "Extension"))
             ok = False
@@ -3955,6 +4046,32 @@ class SolidWorksBridge:
                         ok = False
             if not ok:
                 raise SWBridgeError(f"无法撤销特征「{last_nm}」（可能被后续子特征依赖）。")
+
+            # Always sweep and delete any unabsorbed parent/sub sketch left behind in SolidWorks feature tree!
+            if absorbed_sk_names:
+                feat = sw_get(doc, "FirstFeature")
+                guard = 0
+                while feat is not None and guard < 2000:
+                    guard += 1
+                    fw = sw_wrap(feat)
+                    nm = str(sw_get(fw, "Name") or "")
+                    tn = str(sw_get(fw, "GetTypeName2") or "")
+                    feat = sw_get(fw, "GetNextFeature")
+                    if nm in absorbed_sk_names and tn in ("ProfileFeature", "3DProfileFeature"):
+                        has_ch = False
+                        try:
+                            ch = sw_get(fw, "GetChildren")
+                            if ch and len(ch) > 0:
+                                has_ch = True
+                        except Exception:
+                            pass
+                        if not has_ch:
+                            doc.ClearSelection2(True)
+                            if fw.Select2(False, 0):
+                                try:
+                                    ext.DeleteSelection2(0)
+                                except Exception:
+                                    pass
             doc.ClearSelection2(True)
             doc.ForceRebuild3(False)
             try:
@@ -3989,3 +4106,852 @@ class SolidWorksBridge:
             after_cnt = int(sw_get(app, "GetDocumentCount") or 0)
         gc.collect()
         return {"before_count": before_cnt, "after_count": after_cnt}
+
+    # ========================================================================
+    # 3D Mesh Scene Extraction, Auto-Flat STL, Assembly Doctor & RAM/Batch Ops
+    # ========================================================================
+    @run_in_sta
+    def close_inactive_documents(self) -> Dict[str, Any]:
+        """Close all open background documents EXCEPT the currently active window (and its sub-components if assembly)
+        to relieve SolidWorks memory pressure on 16GB laptops."""
+        import gc
+        with com_sta_guard():
+            app = self._get_app(allow_launch=False)
+            active = sw_get(app, "ActiveDoc")
+            keep_paths = set()
+            keep_titles = set()
+            if active is not None:
+                aw = sw_wrap(active)
+                keep_titles.add(str(sw_get(aw, "GetTitle") or "").lower())
+                ap = str(sw_get(aw, "GetPathName") or "").lower()
+                if ap:
+                    keep_paths.add(ap)
+                if int(sw_get(aw, "GetType") or 0) == SW_DOC_ASSEMBLY:
+                    for cr in (aw.GetComponents(False) or []):
+                        cw = sw_wrap(cr)
+                        cp = str(sw_get(cw, "GetPathName") or "").lower()
+                        if cp:
+                            keep_paths.add(cp)
+
+            to_close = []
+            d = sw_get(app, "GetFirstDocument")
+            guard = 0
+            while d is not None and guard < 300:
+                guard += 1
+                dw = sw_wrap(d)
+                d = sw_get(dw, "GetNext")
+                dt_title = str(sw_get(dw, "GetTitle") or "")
+                dt_path = str(sw_get(dw, "GetPathName") or "")
+                if dt_title.lower() in keep_titles or (dt_path and dt_path.lower() in keep_paths):
+                    continue
+                # Skip unsaved modified background docs so user never loses unsaved edits!
+                is_dirty = False
+                try:
+                    is_dirty = bool(sw_get(dw, "GetSaveFlag"))
+                except Exception:
+                    pass
+                if not dt_path and is_dirty:
+                    continue
+                if dt_title:
+                    to_close.append(dt_title)
+
+            closed = []
+            for t in to_close:
+                try:
+                    app.CloseDoc(t)
+                    closed.append(t)
+                except Exception:
+                    pass
+            rem_cnt = int(sw_get(app, "GetDocumentCount") or 0)
+        gc.collect()
+        return {"closed_count": len(closed), "closed_titles": closed, "remaining_open": rem_cnt}
+
+    def _export_part_doc_local_tris(self, app, part_doc, tmp_stl_path: str):
+        """Export a single IPartDoc to exact part-origin millimeter triangles (defeating SW positive-octant STL shift!)."""
+        from .mesh_dfm import compute_mesh_bounds, parse_stl_bytes
+
+        bodies, box6, _ = self._get_true_solid_box_and_edges(part_doc, need_edges=False)
+        if not bodies:
+            return [], box6
+        lx0, ly0, lz0, lx1, ly1, lz1 = [v * 1000.0 for v in box6]
+        expected_span = max(lx1 - lx0, ly1 - ly0, lz1 - lz0, 1.0)
+
+        old_pos_toggle = None
+        old_bin_toggle = None
+        try:
+            old_pos_toggle = bool(app.GetUserPreferenceToggle(71))  # swSTLDontTranslateToPositive
+            app.SetUserPreferenceToggle(71, True)
+        except Exception:
+            old_pos_toggle = None
+        try:
+            old_bin_toggle = bool(app.GetUserPreferenceToggle(50))  # swExportSTLBinary
+            app.SetUserPreferenceToggle(50, True)
+        except Exception:
+            old_bin_toggle = None
+
+        try:
+            if os.path.exists(tmp_stl_path):
+                try:
+                    os.remove(tmp_stl_path)
+                except OSError:
+                    pass
+            ext = sw_wrap(sw_get(part_doc, "Extension"))
+            errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            null_disp = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
+            ok = False
+            try:
+                ok = bool(ext.SaveAs3(tmp_stl_path, 0, 1 | 2, null_disp, null_disp, errs, warns))
+            except Exception:
+                ok = False
+            if not ok or not os.path.exists(tmp_stl_path):
+                part_doc.SaveAs(tmp_stl_path)
+            if not os.path.exists(tmp_stl_path) or os.path.getsize(tmp_stl_path) == 0:
+                return [], box6
+            with open(tmp_stl_path, "rb") as f:
+                raw_stl = f.read()
+        finally:
+            if os.path.exists(tmp_stl_path):
+                try:
+                    os.remove(tmp_stl_path)
+                except OSError:
+                    pass
+            if old_pos_toggle is not None:
+                try:
+                    app.SetUserPreferenceToggle(71, old_pos_toggle)
+                except Exception:
+                    pass
+            if old_bin_toggle is not None:
+                try:
+                    app.SetUserPreferenceToggle(50, old_bin_toggle)
+                except Exception:
+                    pass
+
+        tris = parse_stl_bytes(raw_stl, expected_max_span_mm=expected_span)
+        if not tris:
+            return [], box6
+
+        # Belt-and-suspenders origin alignment against exact Parasolid GetBodyBox (0.001mm exact!)
+        m_min, m_max = compute_mesh_bounds(tris)
+        dx = 0.5 * ((lx0 + lx1) - (m_min[0] + m_max[0]))
+        dy = 0.5 * ((ly0 + ly1) - (m_min[1] + m_max[1]))
+        dz = 0.5 * ((lz0 + lz1) - (m_min[2] + m_max[2]))
+        if abs(dx) > 0.02 or abs(dy) > 0.02 or abs(dz) > 0.02:
+            tris = [
+                ((a[0] + dx, a[1] + dy, a[2] + dz), (b[0] + dx, b[1] + dy, b[2] + dz), (c[0] + dx, c[1] + dy, c[2] + dz))
+                for a, b, c in tris
+            ]
+        return tris, box6
+
+    @run_in_sta
+    def export_scene_meshes_for_viewer(self, target_path: str = "", clash_names: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Extract exact world-space 3D triangle meshes for the active Part or multi-component Assembly."""
+        import tempfile
+        from .mesh_dfm import transform_triangles_sw
+
+        clash_low = {str(x).lower() for x in (clash_names or []) if x}
+        palette = ["#334155", "#ea580c", "#0284c7", "#059669", "#eab308", "#7c3aed", "#475569", "#0891b2"]
+
+        with com_sta_guard():
+            app = self._get_app(allow_launch=False)
+            doc, opened_temp = self._resolve_doc_by_path(app, target_path)
+            rev = str(sw_get(app, "RevisionNumber") or "")
+            _, cur_year, ver_label = parse_revision_to_label(rev)
+            doc_title = str(sw_get(doc, "GetTitle") or "SolidWorks_Model")
+            dtype = int(sw_get(doc, "GetType") or SW_DOC_PART)
+
+            scene_items: List[Dict[str, Any]] = []
+            try:
+                with tempfile.TemporaryDirectory(prefix="rb_stl_") as td:
+                    if dtype == SW_DOC_PART:
+                        comp_meta = self._inspect_part_doc(doc, "part_01", qty=1, suppressed=False, default_year=cur_year)
+                        tris, _ = self._export_part_doc_local_tris(app, doc, os.path.join(td, "part_01.stl"))
+                        if not tris:
+                            raise SWBridgeError("当前零件尚未生成任何三维实体网格，请先完成拉伸/旋转建模后再生成 3D 展厅。")
+                        scene_items.append({
+                            "instance_id": f"{doc_title}#1",
+                            "part_id": "part_01",
+                            "name": comp_meta["file_name"],
+                            "color": "#ea580c",
+                            "clash": False,
+                            "tris": tris,
+                            "comp": comp_meta,
+                        })
+                    elif dtype == SW_DOC_ASSEMBLY:
+                        raw_comps = doc.GetComponents(False) or []
+                        part_cache: Dict[str, Tuple[list, Dict[str, Any], str]] = {}
+                        color_idx = 0
+
+                        for idx_c, c_raw in enumerate(raw_comps, 1):
+                            cw = sw_wrap(c_raw)
+                            try:
+                                sup_st = int(sw_get(cw, "GetSuppression") or 0)
+                            except Exception:
+                                continue
+                            if sup_st == 0:
+                                continue
+                            is_hid = False
+                            try:
+                                is_hid = bool(cw.IsHidden(False))
+                            except Exception:
+                                is_hid = False
+                            if is_hid:
+                                continue
+
+                            c_doc_raw = None
+                            try:
+                                c_doc_raw = sw_get(cw, "GetModelDoc2")
+                            except Exception:
+                                pass
+                            if c_doc_raw is None:
+                                continue
+                            c_doc = sw_wrap(c_doc_raw)
+                            if int(sw_get(c_doc, "GetType") or 0) != SW_DOC_PART:
+                                continue
+
+                            c_path = str(sw_get(cw, "GetPathName") or sw_get(c_doc, "GetTitle") or f"comp_{idx_c}")
+                            c_name2 = str(sw_get(cw, "Name2") or os.path.basename(c_path))
+                            cache_key = c_path.lower()
+
+                            if cache_key not in part_cache:
+                                pid = f"part_{len(part_cache) + 1:02d}"
+                                p_meta = self._inspect_part_doc(c_doc, pid, qty=1, suppressed=False, default_year=cur_year)
+                                local_tris, _ = self._export_part_doc_local_tris(app, c_doc, os.path.join(td, f"{pid}.stl"))
+                                if not local_tris and os.path.exists(c_path):
+                                    # Fallback: open/activate child part briefly if background STL export returned empty
+                                    c_t = str(sw_get(c_doc, "GetTitle") or "")
+                                    act_err = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                                    was_sub_open = app.GetOpenDocumentByName(c_path) is not None
+                                    sub_doc = c_doc
+                                    if not was_sub_open:
+                                        w_var = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                                        o_sub = app.OpenDoc6(c_path, SW_DOC_PART, SW_OPEN_DOC_SILENT | SW_OPEN_DOC_READONLY, "", act_err, w_var)
+                                        if o_sub is not None:
+                                            sub_doc = sw_wrap(o_sub)
+                                            c_t = str(sw_get(sub_doc, "GetTitle") or "")
+                                    try:
+                                        if c_t:
+                                            app.ActivateDoc3(c_t, False, 0, act_err)
+                                        local_tris, _ = self._export_part_doc_local_tris(app, sub_doc, os.path.join(td, f"{pid}.stl"))
+                                    finally:
+                                        try:
+                                            app.ActivateDoc3(doc_title, False, 0, act_err)
+                                        except Exception:
+                                            pass
+                                        if not was_sub_open and c_t:
+                                            try:
+                                                app.CloseDoc(c_t)
+                                            except Exception:
+                                                pass
+                                col = palette[color_idx % len(palette)]
+                                color_idx += 1
+                                part_cache[cache_key] = (local_tris, p_meta, col)
+
+                            local_tris, p_meta, col = part_cache[cache_key]
+                            if not local_tris:
+                                continue
+
+                            world_tris = local_tris
+                            try:
+                                xf = sw_get(cw, "Transform2")
+                                if xf is not None:
+                                    arr = list(sw_get(sw_wrap(xf), "ArrayData") or [])
+                                    if len(arr) >= 13:
+                                        world_tris = transform_triangles_sw(local_tris, arr)
+                            except Exception:
+                                pass
+
+                            is_cl = (
+                                c_name2.lower() in clash_low
+                                or os.path.basename(c_path).lower() in clash_low
+                                or p_meta["file_name"].lower() in clash_low
+                            )
+                            scene_items.append({
+                                "instance_id": c_name2,
+                                "part_id": p_meta["id"],
+                                "name": c_name2,
+                                "color": col,
+                                "clash": is_cl,
+                                "tris": world_tris,
+                                "comp": p_meta,
+                            })
+
+                        if not scene_items:
+                            raise SWBridgeError("当前装配体中没有可见的三维实体零件。")
+                    else:
+                        raise SWBridgeError("3D 交互展厅仅支持零件 (.SLDPRT) 或装配体 (.SLDASM)，请切换到三维模型窗口。")
+            finally:
+                if opened_temp:
+                    app.CloseDoc(doc_title)
+
+            return {
+                "doc_title": doc_title,
+                "sw_version_label": ver_label,
+                "scene_items": scene_items,
+            }
+
+    @run_in_sta
+    def export_auto_flat_stl_from_active(self, out_stl_path: str, target_path: str = "") -> Dict[str, Any]:
+        """Auto-orient the active SolidWorks Part onto its flattest, lowest-overhang build face at Z=0 and write binary STL."""
+        import tempfile
+        from .mesh_dfm import orient_mesh_flat_on_z0, write_binary_stl_bytes
+
+        with com_sta_guard():
+            app = self._get_app(allow_launch=False)
+            doc, opened_temp = self._resolve_doc_by_path(app, target_path)
+            doc_title = str(sw_get(doc, "GetTitle") or "Part")
+            try:
+                if int(sw_get(doc, "GetType") or 0) != SW_DOC_PART:
+                    raise SWBridgeError("一键自动摆平贴底导 STL 仅针对单个零件 (.SLDPRT)，请先激活要 3D 打印的零件。")
+                with tempfile.TemporaryDirectory(prefix="rb_flat_") as td:
+                    tris, _ = self._export_part_doc_local_tris(app, doc, os.path.join(td, "raw.stl"))
+                if not tris:
+                    raise SWBridgeError("当前零件没有任何三维实体，无法导出 STL。")
+                oriented_tris, info = orient_mesh_flat_on_z0(tris)
+                os.makedirs(os.path.dirname(out_stl_path), exist_ok=True)
+                stl_bytes = write_binary_stl_bytes(oriented_tris)
+                with open(out_stl_path, "wb") as f:
+                    f.write(stl_bytes)
+                return {
+                    "doc_title": doc_title,
+                    "out_stl_path": out_stl_path,
+                    "tri_count": len(oriented_tris),
+                    "size_kb": round(len(stl_bytes) / 1024.0, 1),
+                    **info,
+                }
+            finally:
+                if opened_temp:
+                    app.CloseDoc(doc_title)
+
+    def _safe_feat_error_code(self, fw) -> Tuple[int, bool]:
+        """Read IFeature.GetErrorCode2 safely across pywin32 tuple vs BYREF scalar returns."""
+        try:
+            warn_var = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, False)
+            ret = fw.GetErrorCode2(warn_var)
+            if isinstance(ret, tuple):
+                ec = int(ret[0] or 0)
+                iw = bool(ret[1]) if len(ret) > 1 else False
+                return ec, iw
+            return int(ret or 0), bool(getattr(warn_var, "value", False))
+        except Exception:
+            return 0, False
+
+    @run_in_sta
+    def scan_assembly_health(self, ignore_fasteners: bool = False) -> Dict[str, Any]:
+        """Run native SolidWorks InterferenceDetectionManager + MateGroup Error Doctor + Floating Part Scanner."""
+        from .assembly_doctor import FASTENER_KEYWORDS, classify_clash_severity
+
+        with com_sta_guard():
+            app = self._get_app(allow_launch=False)
+            raw_doc = sw_get(app, "ActiveDoc")
+            if raw_doc is None:
+                return {"is_assembly": False}
+            doc = sw_wrap(raw_doc)
+            if int(sw_get(doc, "GetType") or 0) != SW_DOC_ASSEMBLY:
+                return {"is_assembly": False}
+
+            try:
+                doc.ForceRebuild3(False)
+            except Exception:
+                pass
+
+            # 1. Interference Detection via IInterferenceDetectionMgr (clean IDispatch, always call Done()!)
+            interferences: List[Dict[str, Any]] = []
+            imgr_raw = None
+            try:
+                imgr_raw = sw_get(doc, "InterferenceDetectionManager")
+                if imgr_raw is not None:
+                    imgr = sw_wrap(imgr_raw)
+                    try:
+                        imgr.TreatCoincidenceAsInterference = False
+                        imgr.TreatSubAssembliesAsComponents = False
+                        imgr.IncludeMultibodyPartInterferences = True
+                        imgr.MakeInterferingPartsTransparent = False
+                    except Exception:
+                        pass
+                    raw_list = sw_get(imgr, "GetInterferences") or []
+                    for idx_i, intf_raw in enumerate(raw_list, 1):
+                        intf = sw_wrap(intf_raw)
+                        vol_m3 = float(sw_get(intf, "Volume") or 0.0)
+                        vol_mm3 = round(vol_m3 * 1e9, 2)
+                        if vol_mm3 <= 0.005:
+                            continue
+                        pair = sw_get(intf, "Components") or []
+                        if len(pair) < 2:
+                            continue
+                        ca, cb = sw_wrap(pair[0]), sw_wrap(pair[1])
+                        na = str(sw_get(ca, "Name2") or "组件A")
+                        nb = str(sw_get(cb, "Name2") or "组件B")
+                        fa = os.path.basename(str(sw_get(ca, "GetPathName") or na))
+                        fb = os.path.basename(str(sw_get(cb, "GetPathName") or nb))
+                        if ignore_fasteners:
+                            low_ab = f"{na} {nb} {fa} {fb}".lower()
+                            if any(k in low_ab for k in FASTENER_KEYWORDS):
+                                continue
+                        interferences.append({
+                            "id": f"clash_{idx_i:02d}",
+                            "comp_a": na,
+                            "comp_b": nb,
+                            "file_a": fa,
+                            "file_b": fb,
+                            "volume_mm3": vol_mm3,
+                            **classify_clash_severity(vol_mm3, na, nb),
+                        })
+            finally:
+                if imgr_raw is not None:
+                    try:
+                        sw_get(sw_wrap(imgr_raw), "Done")
+                    except Exception:
+                        pass
+
+            interferences.sort(key=lambda x: -x["volume_mm3"])
+
+            # 2. MateGroup & Mate sub-feature error/warning/suppression scan
+            mates: List[Dict[str, Any]] = []
+            feat = sw_get(doc, "FirstFeature")
+            guard = 0
+            while feat is not None and guard < 2500:
+                guard += 1
+                fw = sw_wrap(feat)
+                tn = str(sw_get(fw, "GetTypeName2") or "")
+                feat = sw_get(fw, "GetNextFeature")
+                if tn == "MateGroup" or "Mate" in tn:
+                    sub = sw_get(fw, "GetFirstSubFeature")
+                    sg = 0
+                    while sub is not None and sg < 1000:
+                        sg += 1
+                        sfw = sw_wrap(sub)
+                        sub = sw_get(sfw, "GetNextSubFeature")
+                        stn = str(sw_get(sfw, "GetTypeName2") or "")
+                        snm = str(sw_get(sfw, "Name") or "")
+                        if not snm or "Mate" not in stn and stn not in ("Coincident", "Concentric", "Distance", "Angle", "Parallel", "Perpendicular"):
+                            continue
+                        is_sup = False
+                        try:
+                            is_sup = bool(sw_get(sfw, "IsSuppressed"))
+                        except Exception:
+                            pass
+                        ec, iw = (0, False) if is_sup else self._safe_feat_error_code(sfw)
+                        mates.append({
+                            "name": snm,
+                            "sw_type": stn,
+                            "err_code": ec,
+                            "is_warning": iw,
+                            "suppressed": is_sup,
+                        })
+
+            # 3. Floating / Under-defined components & Fixed base check
+            floating: List[Dict[str, Any]] = []
+            has_fixed_base = False
+            fixed_base_name = ""
+            for cr in (doc.GetComponents(True) or []):
+                cw = sw_wrap(cr)
+                try:
+                    if int(sw_get(cw, "GetSuppression") or 0) == 0:
+                        continue
+                except Exception:
+                    continue
+                cnm = str(sw_get(cw, "Name2") or "")
+                cpath = str(sw_get(cw, "GetPathName") or "")
+                is_fix = False
+                try:
+                    is_fix = bool(sw_get(cw, "IsFixed"))
+                except Exception:
+                    is_fix = False
+                if is_fix:
+                    if not has_fixed_base:
+                        has_fixed_base = True
+                        fixed_base_name = cnm
+                    continue
+
+                # Check GetConstrainedStatus (swConstrainedStatus_e: 2=UnderDefined, 3=FullyDefined, 4=OverDefined)
+                c_stat = 2
+                try:
+                    c_stat = int(sw_get(cw, "GetConstrainedStatus") or 2)
+                except Exception:
+                    c_stat = 2
+                if c_stat == 2:  # swConstrainedStatus_e.swUnderDefined = 2
+                    floating.append({
+                        "comp_name": cnm,
+                        "file_name": os.path.basename(cpath) if cpath else cnm,
+                        "file_path": cpath,
+                        "is_fixed": False,
+                        "reason": "欠定义 (-) · 仍有未锁死的平移或旋转自由度，拖动易跑位",
+                    })
+
+            return {
+                "is_assembly": True,
+                "interferences": interferences,
+                "mates": mates,
+                "floating_components": floating,
+                "has_fixed_base": has_fixed_base,
+                "fixed_base_name": fixed_base_name,
+            }
+
+    @run_in_sta
+    def toggle_mate_suppression(self, mate_name: str, suppress: bool) -> Dict[str, Any]:
+        """Temporarily suppress or unsuppress a conflicting mate in the active Assembly and report before/after mate errors."""
+        with com_sta_guard():
+            app = self._get_app(allow_launch=False)
+            raw_doc = sw_get(app, "ActiveDoc")
+            if raw_doc is None:
+                raise SWBridgeError("当前未打开任何装配体文档。")
+            doc = sw_wrap(raw_doc)
+            if int(sw_get(doc, "GetType") or 0) != SW_DOC_ASSEMBLY:
+                raise SWBridgeError("当前激活窗口不是装配体 (.SLDASM)。")
+
+            target_sfw = None
+            mate_sfws = []
+            feat = sw_get(doc, "FirstFeature")
+            guard = 0
+            while feat is not None and guard < 2500:
+                guard += 1
+                fw = sw_wrap(feat)
+                tn = str(sw_get(fw, "GetTypeName2") or "")
+                feat = sw_get(fw, "GetNextFeature")
+                if tn == "MateGroup" or "Mate" in tn:
+                    sub = sw_get(fw, "GetFirstSubFeature")
+                    sg = 0
+                    while sub is not None and sg < 1000:
+                        sg += 1
+                        sfw = sw_wrap(sub)
+                        sub = sw_get(sfw, "GetNextSubFeature")
+                        snm = str(sw_get(sfw, "Name") or "")
+                        if snm:
+                            mate_sfws.append(sfw)
+                            if snm == mate_name:
+                                target_sfw = sfw
+
+            if target_sfw is None:
+                raise SWBridgeError(f"未在当前装配体配合树中找到「{mate_name}」。")
+
+            def count_mate_errs() -> int:
+                cnt = 0
+                for m_fw in mate_sfws:
+                    try:
+                        if bool(sw_get(m_fw, "IsSuppressed")):
+                            continue
+                    except Exception:
+                        pass
+                    ec, iw = self._safe_feat_error_code(m_fw)
+                    if ec != 0 and not iw:
+                        cnt += 1
+                return cnt
+
+            before_err = count_mate_errs()
+            doc.ClearSelection2(True)
+            if not target_sfw.Select2(False, 0):
+                raise SWBridgeError(f"无法选中配合「{mate_name}」。")
+            if suppress:
+                sw_get(doc, "EditSuppress2")
+            else:
+                sw_get(doc, "EditUnsuppress2")
+            doc.ClearSelection2(True)
+            doc.ForceRebuild3(False)
+            after_err = count_mate_errs()
+            return {
+                "mate_name": mate_name,
+                "suppressed": suppress,
+                "before_errors": before_err,
+                "after_errors": after_err,
+            }
+
+    @run_in_sta
+    def highlight_clash_pair(self, comp_a_name: str, comp_b_name: str) -> str:
+        """Select and zoom to a colliding component pair inside the active SolidWorks Assembly."""
+        with com_sta_guard():
+            app = self._get_app(allow_launch=False)
+            app.Visible = True
+            raw_doc = sw_get(app, "ActiveDoc")
+            if raw_doc is None:
+                raise SWBridgeError("当前未打开任何装配体。")
+            doc = sw_wrap(raw_doc)
+            doc.ClearSelection2(True)
+            targets = {comp_a_name.lower(), comp_b_name.lower()}
+            picked = 0
+            for cr in (doc.GetComponents(False) or []):
+                cw = sw_wrap(cr)
+                nm = str(sw_get(cw, "Name2") or "")
+                if nm.lower() in targets:
+                    try:
+                        if cw.Select2(picked > 0, 0):
+                            picked += 1
+                    except Exception:
+                        pass
+            try:
+                if picked > 0:
+                    sw_get(doc, "ViewZoomToSelection")
+                else:
+                    sw_get(doc, "ViewZoomtofit2")
+            except Exception:
+                pass
+            return f"已在 SolidWorks 视口同时高亮定位碰撞对：{comp_a_name} ⇄ {comp_b_name}"
+
+    @run_in_sta
+    def capture_active_doc_snapshot_copy(self, snapshots_root_dir: str, ts_tag: str) -> Dict[str, Any]:
+        """Save a silent side-copy (`SW_SAVE_AS_OPTIONS_COPY`) of the active Part/Assembly without changing its active path!"""
+        from .exporter import sanitize_filename
+
+        with com_sta_guard():
+            app = self._get_app(allow_launch=False)
+            raw_doc = sw_get(app, "ActiveDoc")
+            if raw_doc is None:
+                raise SWBridgeError("当前 SolidWorks 未打开任何模型文档，无法创建快照。")
+            doc = sw_wrap(raw_doc)
+            dtype = int(sw_get(doc, "GetType") or SW_DOC_PART)
+            doc_title = str(sw_get(doc, "GetTitle") or "Model")
+            orig_path = str(sw_get(doc, "GetPathName") or "")
+            ext_str = os.path.splitext(orig_path)[1] if orig_path else (".SLDASM" if dtype == SW_DOC_ASSEMBLY else ".SLDPRT")
+            stem = sanitize_filename(os.path.splitext(os.path.basename(orig_path) if orig_path else doc_title)[0])
+
+            model_dir = os.path.join(snapshots_root_dir, stem)
+            os.makedirs(model_dir, exist_ok=True)
+            snap_fp = os.path.join(model_dir, f"{stem}__SNAP_{ts_tag}{ext_str}")
+
+            # If already saved on disk, flush latest edits silently first, then SaveAs COPY
+            if orig_path and os.path.exists(orig_path):
+                self._save_doc_silent(doc)
+
+            ext = sw_wrap(sw_get(doc, "Extension"))
+            errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            null_disp = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
+            ok = False
+            try:
+                # 1 | 2 = swSaveAsOptions_Silent | swSaveAsOptions_Copy (NEVER hijacks active doc path!)
+                ok = bool(ext.SaveAs3(snap_fp, 0, 1 | 2, null_disp, null_disp, errs, warns))
+            except Exception:
+                ok = False
+            if (not ok or not os.path.exists(snap_fp)) and orig_path and os.path.exists(orig_path):
+                import shutil
+                shutil.copy2(orig_path, snap_fp)
+            if not os.path.exists(snap_fp) or os.path.getsize(snap_fp) == 0:
+                raise SWBridgeError("快照副本写入失败，请先在 SolidWorks 中手动保存一次当前文件。")
+
+            return {
+                "doc_title": doc_title,
+                "orig_path": orig_path,
+                "stem": stem,
+                "snap_path": snap_fp,
+            }
+
+    @run_in_sta
+    def restore_doc_from_snapshot(self, snap_path: str, orig_path: str = "") -> Dict[str, Any]:
+        """Safely back up current disk file (if present), close open window in SW, restore snapshot bytes, and reopen!"""
+        import shutil
+        with com_sta_guard():
+            app = self._get_app(allow_launch=False)
+            ext_low = os.path.splitext(snap_path)[1].lower()
+            dt = SW_DOC_ASSEMBLY if ext_low == ".sldasm" else SW_DOC_PART
+
+            restore_dst = orig_path if (orig_path and os.path.isdir(os.path.dirname(orig_path))) else os.path.join(
+                os.path.dirname(snap_path), "Restored_" + os.path.basename(snap_path)
+            )
+
+            # Close target doc in SW first so Windows file lock is released cleanly!
+            target_names = {os.path.basename(restore_dst).lower(), os.path.splitext(os.path.basename(restore_dst))[0].lower()}
+            d = sw_get(app, "GetFirstDocument")
+            guard = 0
+            while d is not None and guard < 200:
+                guard += 1
+                dw = sw_wrap(d)
+                d = sw_get(dw, "GetNext")
+                t = str(sw_get(dw, "GetTitle") or "")
+                p = str(sw_get(dw, "GetPathName") or "")
+                if t.lower() in target_names or (p and os.path.abspath(p).lower() == os.path.abspath(restore_dst).lower()):
+                    try:
+                        app.CloseDoc(t)
+                    except Exception:
+                        pass
+
+            safety_bak = ""
+            if os.path.exists(restore_dst):
+                ts_b = time.strftime("%H%M%S")
+                safety_bak = f"{restore_dst}.before_restore_{ts_b}.bak"
+                shutil.copy2(restore_dst, safety_bak)
+
+            shutil.copy2(snap_path, restore_dst)
+
+            errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            opened = app.OpenDoc6(restore_dst, dt, SW_OPEN_DOC_SILENT, "", errs, warns)
+            if opened is None:
+                raise SWBridgeError(f"快照文件已恢复至 {restore_dst}，但在 SolidWorks 中重新打开失败。")
+            ow = sw_wrap(opened)
+            new_title = str(sw_get(ow, "GetTitle") or os.path.basename(restore_dst))
+            try:
+                app.ActivateDoc3(new_title, False, 0, errs)
+                ow.ViewZoomtofit2()
+            except Exception:
+                pass
+            return {
+                "doc_title": new_title,
+                "restored_path": restore_dst,
+                "safety_backup": safety_bak,
+            }
+
+    def batch_convert_one_file_isolated(
+        self,
+        src_path: str,
+        out_dir: str,
+        stem: str,
+        formats: List[str],
+        auto_flat_stl: bool = False,
+    ) -> Dict[str, Any]:
+        """Strictly isolated Open -> Multi-Format Export -> Immediate CloseDoc + GC for 1 file!
+        Survives corrupt/future-version files cleanly without leaking SolidWorks RAM."""
+        import gc
+        import tempfile
+        from .mesh_dfm import orient_mesh_flat_on_z0, write_binary_stl_bytes
+        from .viewer3d import build_interactive_3d_html
+
+        @run_in_sta
+        def _do_one():
+            with com_sta_guard():
+                app = self._get_app(allow_launch=False)
+                if not os.path.isfile(src_path) or os.path.getsize(src_path) < 128:
+                    raise SWBridgeError("文件损坏或为空文件（体积过小）")
+                with open(src_path, "rb") as fh:
+                    hdr64 = fh.read(64)
+                if all(32 <= b < 127 or b in (9, 10, 13) for b in hdr64):
+                    raise SWBridgeError("文件已损坏（内容为纯文本而非二进制 SolidWorks 模型）")
+
+                ext_low = os.path.splitext(src_path)[1].lower()
+                dt = SW_DOC_ASSEMBLY if ext_low == ".sldasm" else SW_DOC_PART
+
+                # Snapshot all currently open document titles BEFORE opening this batch item
+                open_before = set()
+                d_cur = sw_get(app, "GetFirstDocument")
+                g_cur = 0
+                while d_cur is not None and g_cur < 300:
+                    g_cur += 1
+                    dw_c = sw_wrap(d_cur)
+                    d_cur = sw_get(dw_c, "GetNext")
+                    t_c = str(sw_get(dw_c, "GetTitle") or "")
+                    if t_c:
+                        open_before.add(t_c.lower())
+
+                was_open = False
+                doc = None
+                try:
+                    existing = app.GetOpenDocumentByName(src_path)
+                    if existing is not None:
+                        doc = sw_wrap(existing)
+                        was_open = True
+                except Exception:
+                    doc = None
+
+                if doc is None:
+                    errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    raw_opened = app.OpenDoc6(src_path, dt, SW_OPEN_DOC_SILENT | SW_OPEN_DOC_READONLY, "", errs, warns)
+                    if raw_opened is None:
+                        ec = getattr(errs, "value", errs)
+                        raise SWBridgeError(f"SolidWorks 无法打开此文件（可能损坏或由更高版本保存，err={ec}）")
+                    doc = sw_wrap(raw_opened)
+
+                doc_title = str(sw_get(doc, "GetTitle") or os.path.basename(src_path))
+                exported: List[str] = []
+                errors: List[str] = []
+                shared_part_tris = None
+
+                try:
+                    ext_obj = sw_wrap(sw_get(doc, "Extension"))
+                    errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    null_disp = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
+
+                    need_local_tris = (dt == SW_DOC_PART) and (("html3d" in formats) or ("stl" in formats and auto_flat_stl))
+                    if need_local_tris:
+                        with tempfile.TemporaryDirectory(prefix="rb_bmesh_") as td_m:
+                            shared_part_tris, _ = self._export_part_doc_local_tris(app, doc, os.path.join(td_m, "m.stl"))
+
+                    for fmt in formats:
+                        try:
+                            if fmt in ("step", "x_t"):
+                                dst = os.path.join(out_dir, f"{stem}.{fmt}")
+                                ok = False
+                                try:
+                                    ok = bool(ext_obj.SaveAs3(dst, 0, 1 | 2, null_disp, null_disp, errs, warns))
+                                except Exception:
+                                    ok = False
+                                if not ok or not os.path.exists(dst):
+                                    doc.SaveAs(dst)
+                                if os.path.exists(dst) and os.path.getsize(dst) > 0:
+                                    exported.append(os.path.basename(dst))
+                                else:
+                                    errors.append(f"{fmt}: 未生成文件")
+                            elif fmt == "stl":
+                                dst = os.path.join(out_dir, f"{stem}.stl")
+                                old_one_f = None
+                                if dt == SW_DOC_ASSEMBLY:
+                                    try:
+                                        old_one_f = bool(app.GetUserPreferenceToggle(70))
+                                        app.SetUserPreferenceToggle(70, True)
+                                    except Exception:
+                                        old_one_f = None
+                                try:
+                                    if auto_flat_stl and dt == SW_DOC_PART and shared_part_tris:
+                                        otris, _ = orient_mesh_flat_on_z0(shared_part_tris)
+                                        with open(dst, "wb") as f_out:
+                                            f_out.write(write_binary_stl_bytes(otris))
+                                    else:
+                                        try:
+                                            ext_obj.SaveAs3(dst, 0, 1 | 2, null_disp, null_disp, errs, warns)
+                                        except Exception:
+                                            doc.SaveAs(dst)
+                                finally:
+                                    if old_one_f is not None:
+                                        try:
+                                            app.SetUserPreferenceToggle(70, old_one_f)
+                                        except Exception:
+                                            pass
+                                if os.path.exists(dst) and os.path.getsize(dst) > 0:
+                                    exported.append(os.path.basename(dst))
+                                else:
+                                    errors.append("stl: 未生成文件")
+                            elif fmt == "html3d" and dt == SW_DOC_PART:
+                                rev = str(sw_get(app, "RevisionNumber") or "")
+                                _, cur_year, ver_label = parse_revision_to_label(rev)
+                                p_meta = self._inspect_part_doc(doc, "part_01", qty=1, suppressed=False, default_year=cur_year)
+                                if shared_part_tris:
+                                    built = build_interactive_3d_html(
+                                        doc_title,
+                                        ver_label,
+                                        [{"instance_id": f"{stem}#1", "part_id": "part_01", "name": p_meta["file_name"], "color": "#ea580c", "clash": False, "tris": shared_part_tris, "comp": p_meta}],
+                                    )
+                                    dst_h = os.path.join(out_dir, f"{stem}_3D展厅.html")
+                                    with open(dst_h, "w", encoding="utf-8") as fh:
+                                        fh.write(built["html"])
+                                    exported.append(os.path.basename(dst_h))
+                        except Exception as sub_e:
+                            errors.append(f"{fmt}: {sub_e}")
+                finally:
+                    if not was_open:
+                        # Close main doc + any newly loaded child sub-docs so 0 background docs accumulate!
+                        newly_opened = []
+                        d_aft = sw_get(app, "GetFirstDocument")
+                        g_aft = 0
+                        while d_aft is not None and g_aft < 300:
+                            g_aft += 1
+                            dw_a = sw_wrap(d_aft)
+                            d_aft = sw_get(dw_a, "GetNext")
+                            t_a = str(sw_get(dw_a, "GetTitle") or "")
+                            if t_a and t_a.lower() not in open_before:
+                                newly_opened.append(t_a)
+                        if doc_title and doc_title not in newly_opened:
+                            newly_opened.insert(0, doc_title)
+                        for close_t in newly_opened:
+                            try:
+                                app.QuitDoc(close_t)
+                            except Exception:
+                                pass
+                            try:
+                                app.CloseDoc(close_t)
+                            except Exception:
+                                pass
+                return {"exported": exported, "errors": errors}
+
+        res = _do_one()
+        gc.collect()
+        return res

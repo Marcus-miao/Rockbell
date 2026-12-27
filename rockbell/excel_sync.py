@@ -151,37 +151,59 @@ def build_bom_workbook_bytes(snapshot: Dict[str, Any]) -> bytes:
     return buf.getvalue()
 
 
+def _clean_excel_cell_str(raw_cell: Any) -> str:
+    """Normalize Excel / WPS cell values: strip integer '.0' float artifacts, control chars, and reject formula errors."""
+    if raw_cell is None:
+        return ""
+    if isinstance(raw_cell, bool):
+        return str(raw_cell)
+    if isinstance(raw_cell, int):
+        return str(raw_cell)
+    if isinstance(raw_cell, float):
+        if raw_cell.is_integer():
+            return str(int(raw_cell))
+        return f"{raw_cell:g}"
+    s = str(raw_cell).replace("\r", " ").replace("\n", " ").replace("\t", " ").strip()
+    if s.upper() in ("#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#N/A", "#NUM!", "#NULL!"):
+        raise ValueError(f"上传的 Excel 中存在公式报错单元格「{s}」，请修正后再导入")
+    return s
+
+
 def parse_and_diff_bom_xlsx(snapshot: Dict[str, Any], xlsx_bytes: bytes) -> Dict[str, Any]:
     """Compare an edited Excel BOM file against the current snapshot and return a safe Diff preview."""
     wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes), data_only=True)
-    ws = wb.active
-
-    # Locate header row (row containing both 文件名 and 图号)
+    ws = None
     header_row_idx = None
     col_map: Dict[str, int] = {}
-    for r in range(1, min(10, ws.max_row + 1)):
-        row_vals = [str(ws.cell(row=r, column=c).value or "").strip() for c in range(1, ws.max_column + 1)]
-        if any("文件名" in v for v in row_vals) and any("图号" in v for v in row_vals):
-            header_row_idx = r
-            for c_idx, v in enumerate(row_vals, 1):
-                if "文件路径" in v:
-                    col_map["file_path"] = c_idx
-                elif "文件名" in v:
-                    col_map["file_name"] = c_idx
-                elif v.startswith("图号"):
-                    col_map["part_no"] = c_idx
-                elif v.startswith("名称"):
-                    col_map["name"] = c_idx
-                elif v.startswith("工艺"):
-                    col_map["process"] = c_idx
-                elif v.startswith("表面处理"):
-                    col_map["finish"] = c_idx
-                elif v.startswith("备注"):
-                    col_map["remark"] = c_idx
+
+    # Search across all worksheets (survives WPS/user adding or reordering sheets!)
+    for cand_ws in wb.worksheets:
+        for r in range(1, min(15, cand_ws.max_row + 1)):
+            row_vals = [str(cand_ws.cell(row=r, column=c).value or "").strip() for c in range(1, min(30, cand_ws.max_column + 1))]
+            if any("文件名" in v for v in row_vals) and any("图号" in v for v in row_vals):
+                ws = cand_ws
+                header_row_idx = r
+                for c_idx, v in enumerate(row_vals, 1):
+                    if "文件路径" in v:
+                        col_map["file_path"] = c_idx
+                    elif "文件名" in v:
+                        col_map["file_name"] = c_idx
+                    elif v.startswith("图号"):
+                        col_map["part_no"] = c_idx
+                    elif v.startswith("名称"):
+                        col_map["name"] = c_idx
+                    elif v.startswith("工艺"):
+                        col_map["process"] = c_idx
+                    elif v.startswith("表面处理"):
+                        col_map["finish"] = c_idx
+                    elif v.startswith("备注"):
+                        col_map["remark"] = c_idx
+                break
+        if ws is not None:
             break
 
-    if header_row_idx is None:
-        raise ValueError("未能识别 Excel 表头（请使用从 Rockbell 导出的 BOM 模板修改后上传）")
+    if ws is None or header_row_idx is None:
+        raise ValueError("未能识别 Excel 表头（请确保保留『零件文件名』与『图号』列，推荐直接修改从 Rockbell 导出的 BOM 模板）")
 
     report = analyze_snapshot(snapshot)
     by_path = {c["file_path"]: c for c in report["components"]}
@@ -206,7 +228,7 @@ def parse_and_diff_bom_xlsx(snapshot: Dict[str, Any], xlsx_bytes: bytes) -> Dict
             if canon_k not in col_map:
                 continue
             raw_cell = ws.cell(row=r, column=col_map[canon_k]).value
-            new_val = "" if raw_cell is None else str(raw_cell).strip()
+            new_val = _clean_excel_cell_str(raw_cell)
             old_val = cur_canon.get(canon_k, "")
             # For process, ignore unchanged effective fallback if raw property was empty & user didn't change dropdown
             if canon_k == "process" and not old_val and new_val == comp["effective_process"]:

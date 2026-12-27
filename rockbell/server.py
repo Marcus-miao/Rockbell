@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from . import __version__
+from .assembly_doctor import format_assembly_health_report
 from .auditor import analyze_snapshot
 from .beginner_coach import (
     COMMON_BEARINGS,
@@ -32,6 +33,16 @@ from .exporter import (
     preview_export_plan,
     sanitize_filename,
 )
+from .guard_and_batch import (
+    BatchConversionManager,
+    SnapshotManager,
+    read_system_and_sw_memory,
+)
+from .mesh_dfm import (
+    build_demo_scene_components,
+    orient_mesh_flat_on_z0,
+    write_binary_stl_bytes,
+)
 from .mock_data import DemoWorkspace
 from .poster import render_tech_spec_poster
 from .sw_bridge import (
@@ -40,6 +51,7 @@ from .sw_bridge import (
     detect_installed_versions,
     is_sw_process_running,
 )
+from .viewer3d import build_interactive_3d_html
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -52,6 +64,20 @@ class AppState:
         self.demo_ws = DemoWorkspace()
         self.bridge = SolidWorksBridge("SldWorks.Application")
         self.mode = "demo" if force_demo else ("live" if is_sw_process_running() else "demo")
+        self.snapshots = SnapshotManager(EXPORTS_DIR / "snapshots", max_keep_per_model=15)
+        self.batch_mgr = BatchConversionManager(EXPORTS_DIR)
+        self.last_clash_names: list = []
+        self.last_interferences: list = []
+
+    def auto_snapshot_tick(self):
+        if self.mode == "live" and is_sw_process_running():
+            self.snapshots.create_snapshot(
+                is_live=True,
+                bridge=self.bridge,
+                demo_ws=self.demo_ws,
+                note="定时自动防崩快照",
+                dedup_if_unchanged=True,
+            )
 
     def get_current_snapshot(self) -> Dict[str, Any]:
         if self.mode == "live":
@@ -127,10 +153,55 @@ class RockbellHandler(BaseHTTPRequestHandler):
                     "mode": _STATE.mode,
                     "no_active_doc": bool(snap.get("no_active_doc")),
                     "installed": detect_installed_versions(),
+                    "ram": read_system_and_sw_memory(),
                     "report": rep,
                 })
             except Exception as e:
                 self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/ram_status":
+            self.send_json({
+                "ok": True,
+                "mode": _STATE.mode,
+                "ram": read_system_and_sw_memory(),
+                "auto_snapshot_enabled": _STATE.snapshots.auto_enabled,
+                "auto_snapshot_interval_min": _STATE.snapshots.interval_min,
+            })
+            return
+
+        if path == "/api/assembly_doctor":
+            try:
+                ignore_fast = qs.get("ignore_fasteners", ["0"])[0] == "1"
+                snap = _STATE.get_current_snapshot()
+                if _STATE.mode == "live":
+                    raw_asm = _STATE.bridge.scan_assembly_health(ignore_fasteners=ignore_fast)
+                else:
+                    raw_asm = copy_asm = dict(_STATE.demo_ws.asm_doctor_state)
+                    if ignore_fast:
+                        copy_asm["interferences"] = [
+                            c for c in (copy_asm.get("interferences") or [])
+                            if "轴承" not in (c.get("comp_a", "") + c.get("comp_b", "")) and "std" not in (c.get("comp_a", "") + c.get("comp_b", "")).lower()
+                        ]
+                formatted = format_assembly_health_report(raw_asm, snap)
+                clash_names = []
+                for c in formatted.get("interferences") or []:
+                    for k in ("comp_a", "comp_b", "part_id_a", "part_id_b", "file_a", "file_b"):
+                        if c.get(k):
+                            clash_names.append(c[k])
+                _STATE.last_clash_names = clash_names
+                _STATE.last_interferences = formatted.get("interferences") or []
+                self.send_json({"ok": True, "mode": _STATE.mode, "doctor": formatted})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+            return
+
+        if path == "/api/snapshots":
+            self.send_json({"ok": True, **_STATE.snapshots.list_snapshots()})
+            return
+
+        if path == "/api/batch_status":
+            self.send_json({"ok": True, "job": _STATE.batch_mgr.get_status(), "ram": read_system_and_sw_memory()})
             return
 
         if path == "/api/coach_init":
@@ -198,10 +269,13 @@ class RockbellHandler(BaseHTTPRequestHandler):
                 self.send_json({"error": "file not found"}, 404)
                 return
             ctype, _ = mimetypes.guess_type(str(target))
+            if target.suffix.lower() in (".html", ".htm"):
+                ctype = "text/html; charset=utf-8"
             disp_utf8 = urllib.parse.quote(target.name)
             force_dl = qs.get("dl", [""])[0] == "1"
             headers = {}
-            if force_dl or not (ctype or "").startswith("image/"):
+            is_inline_media = (ctype or "").startswith("image/") or target.suffix.lower() in (".html", ".htm")
+            if force_dl or not is_inline_media:
                 headers["Content-Disposition"] = f"attachment; filename=\"rockbell_export{target.suffix}\"; filename*=UTF-8''{disp_utf8}"
             self._send_bytes(target.read_bytes(), ctype or "application/octet-stream", extra_headers=headers)
             return
@@ -323,7 +397,7 @@ class RockbellHandler(BaseHTTPRequestHandler):
                         msg = f"已在离线零件「{res['doc_title']}」上叠加：{'、'.join(added_names)}！"
                 except SWBridgeError as sw_err:
                     err_txt = str(sw_err)
-                    is_no_doc = "没有打开任何零件" in err_txt
+                    is_no_doc = ("没有打开任何零件" in err_txt) or ("还没有任何三维实体" in err_txt)
                     geo_diag = {
                         "ok": False,
                         "status": "no_active_part" if is_no_doc else "geometry_conflict",
@@ -657,6 +731,195 @@ class RockbellHandler(BaseHTTPRequestHandler):
                         "ok": False,
                         "error": "当前为离线示例模式；连接本机 SolidWorks 后即可对真实 3D 模型一键渲染导出四张高清 PNG 视图！",
                     }, 400)
+                return
+
+            if path == "/api/export_3d_viewer":
+                highlight_clashes = bool(payload.get("highlight_clashes", True))
+                clash_list = _STATE.last_clash_names if highlight_clashes else []
+                interferences = _STATE.last_interferences if highlight_clashes else []
+                if _STATE.mode == "live":
+                    scene_res = _STATE.bridge.export_scene_meshes_for_viewer(
+                        target_path=str(payload.get("file_path") or ""),
+                        clash_names=clash_list,
+                    )
+                    doc_title = scene_res["doc_title"]
+                    ver_lbl = scene_res["sw_version_label"]
+                    scene_items = scene_res["scene_items"]
+                else:
+                    snap = _STATE.demo_ws.get_snapshot()
+                    doc_title = snap.get("doc_title") or "RC-2026_四轮巡检小车总装.SLDASM"
+                    ver_lbl = snap.get("sw_version_label") or "Demo 离线仿真模式"
+                    if highlight_clashes and not clash_list:
+                        clash_list = ["part_01", "part_05"]
+                        interferences = _STATE.demo_ws.asm_doctor_state.get("interferences") or []
+                    scene_items = build_demo_scene_components(snap, clash_part_ids=clash_list)
+
+                built = build_interactive_3d_html(
+                    doc_title=doc_title,
+                    sw_version_label=ver_lbl,
+                    scene_items=scene_items,
+                    interferences=interferences,
+                )
+                ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                stem = sanitize_filename(os.path.splitext(doc_title)[0])
+                out_sub = EXPORTS_DIR / "showroom3d"
+                out_sub.mkdir(parents=True, exist_ok=True)
+                fn_html = f"Rockbell_3D离线交互展厅_{stem}_{ts}.html"
+                out_fp = out_sub / fn_html
+                html_bytes = built["html"].encode("utf-8")
+                out_fp.write_bytes(html_bytes)
+                rel_q = urllib.parse.quote(f"showroom3d/{fn_html}")
+                self.send_json({
+                    "ok": True,
+                    "mode": _STATE.mode,
+                    "file_name": fn_html,
+                    "size_kb": round(len(html_bytes) / 1024.0, 1),
+                    "summary": built["summary"],
+                    "preview_url": f"/api/download?file={rel_q}",
+                    "download_url": f"/api/download?file={rel_q}&dl=1",
+                    "message": f"已生成零外链单文件 3D 交互展厅：{fn_html}（{round(len(html_bytes)/1024.0, 1)} KB · 断网双击即开）",
+                })
+                return
+
+            if path == "/api/export_auto_flat_stl":
+                ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                out_sub = EXPORTS_DIR / "auto_flat_stl"
+                out_sub.mkdir(parents=True, exist_ok=True)
+                if _STATE.mode == "live":
+                    snap = _STATE.get_current_snapshot()
+                    stem = sanitize_filename(os.path.splitext(snap.get("doc_title") or "Part")[0])
+                    fn_stl = f"Rockbell_自动摆平贴底_{stem}_{ts}.stl"
+                    out_fp = out_sub / fn_stl
+                    info = _STATE.bridge.export_auto_flat_stl_from_active(
+                        str(out_fp),
+                        target_path=str(payload.get("file_path") or ""),
+                    )
+                else:
+                    snap = _STATE.demo_ws.get_snapshot()
+                    demo_items = build_demo_scene_components(snap)
+                    target_item = next((x for x in demo_items if x["part_id"] == "part_03"), demo_items[0])
+                    stem = sanitize_filename(os.path.splitext(target_item["name"])[0])
+                    fn_stl = f"Rockbell_自动摆平贴底_{stem}_{ts}.stl"
+                    out_fp = out_sub / fn_stl
+                    otris, oinfo = orient_mesh_flat_on_z0(target_item["tris"])
+                    raw_b = write_binary_stl_bytes(otris)
+                    out_fp.write_bytes(raw_b)
+                    info = {
+                        "doc_title": target_item["name"],
+                        "tri_count": len(otris),
+                        "size_kb": round(len(raw_b) / 1024.0, 1),
+                        **oinfo,
+                    }
+                rel_q = urllib.parse.quote(f"auto_flat_stl/{fn_stl}")
+                self.send_json({
+                    "ok": True,
+                    "file_name": fn_stl,
+                    "download_url": f"/api/download?file={rel_q}&dl=1",
+                    "info": info,
+                    "message": (
+                        f"已寻找最大平稳贴合底面并自动摆平至 Z=0 导出：{fn_stl} "
+                        f"（>45° 悬空率：{info['before_overhang_pct']}% → {info['after_overhang_pct']}%）"
+                    ),
+                })
+                return
+
+            if path == "/api/toggle_mate":
+                mate_nm = str(payload.get("mate_name") or "").strip()
+                suppress = bool(payload.get("suppress", True))
+                if not mate_nm:
+                    self.send_json({"ok": False, "error": "缺少配合名称"}, 400)
+                    return
+                if _STATE.mode == "live":
+                    res = _STATE.bridge.toggle_mate_suppression(mate_nm, suppress)
+                else:
+                    res = _STATE.demo_ws.toggle_demo_mate_suppression(mate_nm, suppress)
+                act_cn = "已临时压缩" if suppress else "已解压恢复"
+                msg = f"{act_cn}配合「{mate_nm}」（整机报错配合数：{res['before_errors']} → {res['after_errors']}）"
+                self.send_json({"ok": True, "result": res, "message": msg})
+                return
+
+            if path == "/api/highlight_clash":
+                ca = str(payload.get("comp_a") or "")
+                cb = str(payload.get("comp_b") or "")
+                if _STATE.mode == "live":
+                    msg = _STATE.bridge.highlight_clash_pair(ca, cb)
+                else:
+                    msg = f"【示例模式】连接 SolidWorks 后将自动同时高亮并缩放至碰撞零件：{ca} ⇄ {cb}"
+                self.send_json({"ok": True, "message": msg})
+                return
+
+            if path == "/api/release_inactive_docs":
+                before_mem = read_system_and_sw_memory()
+                if _STATE.mode == "live" and is_sw_process_running():
+                    res = _STATE.bridge.close_inactive_documents()
+                else:
+                    res = {"closed_count": 0, "closed_titles": [], "remaining_open": 0}
+                after_mem = read_system_and_sw_memory()
+                freed_mb = round(max(0.0, before_mem["sw_priv_mb"] - after_mem["sw_priv_mb"]), 1)
+                msg = (
+                    f"已安全关闭 {res['closed_count']} 个非当前后台文档，SW 释放约 {freed_mb} MB（当前 SW 内存 {after_mem['sw_priv_mb']} MB）"
+                    if res["closed_count"] > 0
+                    else f"当前没有多余的后台非活动文档可关闭（SW 内存 {after_mem['sw_priv_mb']} MB · 整机 {after_mem['sys_used_pct']}%）"
+                )
+                self.send_json({"ok": True, "result": res, "ram": after_mem, "message": msg})
+                return
+
+            if path == "/api/snapshot_create":
+                note = str(payload.get("note") or "手动防崩安全快照").strip()
+                res = _STATE.snapshots.create_snapshot(
+                    is_live=(_STATE.mode == "live" and is_sw_process_running()),
+                    bridge=_STATE.bridge,
+                    demo_ws=_STATE.demo_ws,
+                    note=note,
+                    dedup_if_unchanged=False,
+                )
+                self.send_json({
+                    "ok": True,
+                    **res,
+                    "list": _STATE.snapshots.list_snapshots(),
+                    "message": f"已保存防崩快照：{res['snapshot']['snap_file']}（{res['snapshot']['size_kb']} KB）",
+                })
+                return
+
+            if path == "/api/snapshot_restore":
+                sid = str(payload.get("snap_id") or "").strip()
+                res = _STATE.snapshots.restore_snapshot(sid, _STATE.bridge, _STATE.demo_ws)
+                self.send_json({"ok": True, **res})
+                return
+
+            if path == "/api/snapshot_auto_config":
+                en = bool(payload.get("enabled", False))
+                iv = int(payload.get("interval_min") or 5)
+                _STATE.snapshots.configure_auto_guard(en, iv, _STATE.auto_snapshot_tick)
+                msg = f"已开启每 {iv} 分钟自动去重安全快照守护！" if en else "已关闭定时自动快照守护"
+                self.send_json({"ok": True, **_STATE.snapshots.list_snapshots(), "message": msg})
+                return
+
+            if path == "/api/batch_scan":
+                folder = str(payload.get("folder") or "").strip()
+                rec = bool(payload.get("recursive", True))
+                scan = _STATE.batch_mgr.scan_folder(folder, recursive=rec)
+                self.send_json({"ok": True, "scan": scan})
+                return
+
+            if path == "/api/batch_start":
+                job = _STATE.batch_mgr.start_job(
+                    folder_path=str(payload.get("folder") or ""),
+                    formats=payload.get("formats") or ["step", "stl"],
+                    recursive=bool(payload.get("recursive", True)),
+                    auto_flat_stl=bool(payload.get("auto_flat_stl", False)),
+                    ram_limit_pct=float(payload.get("ram_limit_pct") or 93.0),
+                    is_live=(_STATE.mode == "live" and is_sw_process_running()),
+                    bridge=_STATE.bridge,
+                    demo_ws=_STATE.demo_ws,
+                    run_sync=bool(payload.get("run_sync", False)),
+                )
+                self.send_json({"ok": True, "job": job, "message": f"已启动防爆内存逐件转换队列（共 {job['total']} 个模型）！"})
+                return
+
+            if path == "/api/batch_stop":
+                _STATE.batch_mgr.request_stop()
+                self.send_json({"ok": True, "message": "已发送安全停止信号，当前文件导出并关闭后将立即停机。"})
                 return
 
             self.send_json({"ok": False, "error": f"未知接口: {path}"}, 404)

@@ -263,8 +263,10 @@ class DemoWorkspace:
         self.reset()
 
     def reset(self):
+        from .assembly_doctor import build_demo_assembly_doctor_state
         self.state = copy.deepcopy(INITIAL_DEMO_ASSEMBLY)
         self._init_demo_feature_trees()
+        self.asm_doctor_state = build_demo_assembly_doctor_state()
         return self.get_snapshot()
 
     def _init_demo_feature_trees(self):
@@ -546,3 +548,22 @@ class DemoWorkspace:
                     comp["properties"][k] = v
                     changed += 1
         return changed
+
+    def toggle_demo_mate_suppression(self, mate_name: str, suppress: bool) -> Dict[str, Any]:
+        mates = self.asm_doctor_state.get("mates") or []
+        before_err = sum(1 for m in mates if not m.get("suppressed") and int(m.get("err_code") or 0) != 0 and not m.get("is_warning"))
+        hit = None
+        for m in mates:
+            if m["name"] == mate_name:
+                m["suppressed"] = bool(suppress)
+                hit = m
+                break
+        if hit is None:
+            raise RuntimeError(f"未找到配合：{mate_name}")
+        after_err = sum(1 for m in mates if not m.get("suppressed") and int(m.get("err_code") or 0) != 0 and not m.get("is_warning"))
+        return {
+            "mate_name": mate_name,
+            "suppressed": bool(suppress),
+            "before_errors": before_err,
+            "after_errors": after_err,
+        }

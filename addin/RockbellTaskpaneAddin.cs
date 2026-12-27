@@ -294,10 +294,10 @@ namespace Rockbell.SwAddin
             }
         }
 
-        public static void OpenFullStudioWindow()
+        public static void OpenFullStudioWindow(string hashTab = "")
         {
             EnsureRunning();
-            string url = BaseUrl + "/";
+            string url = BaseUrl + "/" + (string.IsNullOrEmpty(hashTab) ? "" : ("#" + hashTab));
             string[] edgePaths = new string[]
             {
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -328,8 +328,8 @@ namespace Rockbell.SwAddin
     }
 
     [ComVisible(true)]
-    [Guid("1AE5F312-91F0-4E77-8C13-53F290C11E66")]
-    [ProgId("Rockbell.TaskpaneUI5")]
+    [Guid("2BF6F312-91F0-4E77-8C13-53F290C11F77")]
+    [ProgId("Rockbell.TaskpaneUI6")]
     public class RockbellTaskpaneUI : UserControl
     {
         private static readonly Color BgCanvas = Color.FromArgb(243, 244, 246);
@@ -848,17 +848,43 @@ namespace Rockbell.SwAddin
 
             Panel toolsCard = new Panel();
             toolsCard.Dock = DockStyle.Top;
-            toolsCard.Height = 104;
+            toolsCard.Height = 140;
             toolsCard.BackColor = BgCard;
             toolsCard.Padding = new Padding(8);
 
-            Button btnCleanTree = MakeBtn("★ 一键规范重命名特征树 & 清理废草图", Orange, Color.White, 30);
+            Button btnCleanTree = MakeBtn("★ 一键规范重命名特征树 & 清理废草图", Orange, Color.White, 28);
             btnCleanTree.Dock = DockStyle.Top;
             btnCleanTree.Click += delegate { RunOneClickFeatureTreeCleanup(); };
 
+            Panel sp0 = new Panel();
+            sp0.Dock = DockStyle.Top;
+            sp0.Height = 5;
+
+            TableLayoutPanel quickRow = new TableLayoutPanel();
+            quickRow.Dock = DockStyle.Top;
+            quickRow.Height = 27;
+            quickRow.ColumnCount = 2;
+            quickRow.RowCount = 1;
+            quickRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54F));
+            quickRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46F));
+            quickRow.Margin = new Padding(0);
+
+            Button btnAsmDoc = MakeBtn("↗ 装配干涉/配合医生", RoyalBlue, Color.White, 25);
+            btnAsmDoc.Dock = DockStyle.Fill;
+            btnAsmDoc.Margin = new Padding(0, 0, 2, 0);
+            btnAsmDoc.Click += delegate { LocalEngineHost.OpenFullStudioWindow("asmdoctor"); };
+
+            Button btnFreeRam = MakeBtn("🧹 释后台内存", Emerald, Color.White, 25);
+            btnFreeRam.Dock = DockStyle.Fill;
+            btnFreeRam.Margin = new Padding(2, 0, 0, 0);
+            btnFreeRam.Click += delegate { RunDeliverableAction("free_ram"); };
+
+            quickRow.Controls.Add(btnAsmDoc, 0, 0);
+            quickRow.Controls.Add(btnFreeRam, 1, 0);
+
             Panel sp = new Panel();
             sp.Dock = DockStyle.Top;
-            sp.Height = 8;
+            sp.Height = 6;
 
             Label lblMat = new Label();
             lblMat.Text = "快速赋予常用材料（自动写密度算真实质量）：";
@@ -887,6 +913,8 @@ namespace Rockbell.SwAddin
             toolsCard.Controls.Add(matRow);
             toolsCard.Controls.Add(lblMat);
             toolsCard.Controls.Add(sp);
+            toolsCard.Controls.Add(quickRow);
+            toolsCard.Controls.Add(sp0);
             toolsCard.Controls.Add(btnCleanTree);
 
             Panel gap = new Panel();
@@ -923,29 +951,41 @@ namespace Rockbell.SwAddin
             intro.Dock = DockStyle.Top;
             intro.Height = 38;
 
-            Button bPoster = MakeBtn("▶ 生成 1920×1200 工程规格海报 (.PNG)", Orange, Color.White, 36);
+            Button bViewer3d = MakeBtn("▶ 生成单文件离线 3D 交互展厅 (.HTML)", RoyalBlue, Color.White, 36);
+            bViewer3d.Dock = DockStyle.Top;
+            bViewer3d.Click += delegate { RunDeliverableAction("viewer3d"); };
+
+            Button bFlatStl = MakeBtn("▶ 自动摆平最大底面导出 3D 打印 (.STL)", Emerald, Color.White, 34);
+            bFlatStl.Dock = DockStyle.Top;
+            bFlatStl.Click += delegate { RunDeliverableAction("flat_stl"); };
+
+            Button bSnap = MakeBtn("▶ 立即拍一份防崩安全快照 (防闪退丢稿)", Graphite, Color.White, 33);
+            bSnap.Dock = DockStyle.Top;
+            bSnap.Click += delegate { RunDeliverableAction("snapshot"); };
+
+            Button bPoster = MakeBtn("▶ 生成 1920×1200 工程规格海报 (.PNG)", Orange, Color.White, 35);
             bPoster.Dock = DockStyle.Top;
             bPoster.Click += delegate { RunDeliverableAction("poster"); };
 
-            Button bViews = MakeBtn("▶ 导出实验报告纯净无杂线四视图 (.PNG)", Graphite, Color.White, 34);
+            Button bViews = MakeBtn("▶ 导出实验报告纯净无杂线四视图 (.PNG)", Graphite, Color.White, 33);
             bViews.Dock = DockStyle.Top;
             bViews.Click += delegate { RunDeliverableAction("views"); };
 
-            Button bBom = MakeBtn("▶ 导出整机结构化 Excel BOM 表 (.xlsx)", Color.White, Graphite, 34);
+            Button bBom = MakeBtn("▶ 导出整机结构化 Excel BOM 表 (.xlsx)", Color.White, Graphite, 33);
             bBom.Dock = DockStyle.Top;
             bBom.Click += delegate { RunDeliverableAction("bom"); };
 
-            Button bHw = MakeBtn("▶ 打包「交作业防丢件 + 低版本 .x_t 急救包」", Emerald, Color.White, 34);
+            Button bHw = MakeBtn("▶ 打包「交作业防丢件 + 低版本 .x_t 急救包」", Emerald, Color.White, 33);
             bHw.Dock = DockStyle.Top;
             bHw.Click += delegate { RunDeliverableAction("homework"); };
 
-            Button bRel = MakeBtn("▶ 打包「按工艺分文件夹发厂加工 ZIP」", Orange, Color.White, 36);
+            Button bRel = MakeBtn("▶ 打包「按工艺分文件夹发厂加工 ZIP」", Orange, Color.White, 35);
             bRel.Dock = DockStyle.Top;
             bRel.Click += delegate { RunDeliverableAction("release"); };
 
-            Button bFull = MakeBtn("↗ 打开大屏工作台（Excel Diff / 自定义模板）", Color.White, Orange, 34);
+            Button bFull = MakeBtn("↗ 打开大屏（文件夹批量转换工厂 / 干涉医生）", Color.White, Orange, 33);
             bFull.Dock = DockStyle.Top;
-            bFull.Click += delegate { LocalEngineHost.OpenFullStudioWindow(); };
+            bFull.Click += delegate { LocalEngineHost.OpenFullStudioWindow("guard"); };
 
             _lblExportFeedback = new Label();
             _lblExportFeedback.Dock = DockStyle.Top;
@@ -954,7 +994,7 @@ namespace Rockbell.SwAddin
             _lblExportFeedback.Font = new Font("Microsoft YaHei UI", 8.5F, FontStyle.Bold);
             _lblExportFeedback.Padding = new Padding(2, 10, 2, 2);
 
-            Control[] items = new Control[] { bPoster, bViews, bBom, bHw, bRel, bFull };
+            Control[] items = new Control[] { bViewer3d, bFlatStl, bSnap, bPoster, bViews, bBom, bHw, bRel, bFull };
             box.Controls.Add(_lblExportFeedback);
             for (int i = items.Length - 1; i >= 0; i--)
             {
@@ -1708,6 +1748,16 @@ namespace Rockbell.SwAddin
             _lblScoreBadge.Text = string.Format("健康 {0}/100", score);
             _lblScoreBadge.ForeColor = score >= 88 ? Color.FromArgb(52, 211, 153) : (score >= 68 ? Color.FromArgb(251, 191, 36) : Color.FromArgb(248, 113, 113));
 
+            if (res.ContainsKey("ram") && res["ram"] is Dictionary<string, object>)
+            {
+                Dictionary<string, object> ram = (Dictionary<string, object>)res["ram"];
+                string lvl = GetStr(ram, "level", "ok");
+                string swMb = GetStr(ram, "sw_priv_mb", "0");
+                string sysPct = GetStr(ram, "sys_used_pct", "0");
+                _lblStatusLine.Text = string.Format("● 离线直连 | SW 内存 {0}MB · 整机 {1}%", swMb, sysPct);
+                _lblStatusLine.ForeColor = lvl == "critical" ? Crimson : (lvl == "warn" ? Amber : Emerald);
+            }
+
             _componentsList = (rep.ContainsKey("components") && rep["components"] is ArrayList) ? (ArrayList)rep["components"] : new ArrayList();
 
             // Update Live Step Timeline & Next-Step Number!
@@ -1959,10 +2009,28 @@ namespace Rockbell.SwAddin
                         ShowExportDone("已生成 Excel BOM 表：\n" + Path.GetFileName(outXlsx), outXlsx);
                         return;
                     }
+                    if (kind == "free_ram")
+                    {
+                        Dictionary<string, object> fr = LocalEngineHost.RequestJson("POST", "/api/release_inactive_docs", new Dictionary<string, object>(), 20000);
+                        SetStatus(GetStr(fr, "message", "已释放后台文档"), !GetBool(fr, "ok"));
+                        return;
+                    }
+                    if (kind == "snapshot")
+                    {
+                        Dictionary<string, object> sr = LocalEngineHost.RequestJson("POST", "/api/snapshot_create", new Dictionary<string, object>(), 30000);
+                        SetStatus(GetStr(sr, "message", "快照完成"), !GetBool(sr, "ok"));
+                        if (GetBool(sr, "ok") && !this.IsDisposed)
+                        {
+                            this.BeginInvoke(new Action(delegate { _lblExportFeedback.Text = "✅ " + GetStr(sr, "message", "已保存防崩快照"); }));
+                        }
+                        return;
+                    }
                     string apiPath = "/api/export_spec_poster";
                     if (kind == "views") apiPath = "/api/export_four_views";
                     else if (kind == "homework") apiPath = "/api/export_homework_zip";
                     else if (kind == "release") apiPath = "/api/export_release_zip";
+                    else if (kind == "viewer3d") apiPath = "/api/export_3d_viewer";
+                    else if (kind == "flat_stl") apiPath = "/api/export_auto_flat_stl";
 
                     Dictionary<string, object> r = LocalEngineHost.RequestJson("POST", apiPath, new Dictionary<string, object>(), 60000);
                     if (!GetBool(r, "ok"))
@@ -1975,6 +2043,14 @@ namespace Rockbell.SwAddin
                     if (kind == "poster" && fileName.Length > 0)
                     {
                         targetPath = Path.Combine(exportsDir, "posters", fileName);
+                    }
+                    else if (kind == "viewer3d" && fileName.Length > 0)
+                    {
+                        targetPath = Path.Combine(exportsDir, "showroom3d", fileName);
+                    }
+                    else if (kind == "flat_stl" && fileName.Length > 0)
+                    {
+                        targetPath = Path.Combine(exportsDir, "auto_flat_stl", fileName);
                     }
                     else if (fileName.Length > 0)
                     {
@@ -2003,7 +2079,7 @@ namespace Rockbell.SwAddin
             {
                 if (File.Exists(fileOrDir))
                 {
-                    if (fileOrDir.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                    if (fileOrDir.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || fileOrDir.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
                     {
                         Process.Start(fileOrDir);
                     }
@@ -2035,12 +2111,12 @@ namespace Rockbell.SwAddin
     }
 
     [ComVisible(true)]
-    [Guid("DA94E7B2-5C41-4A9E-B832-7F16C2026E55")]
-    [ProgId("Rockbell.SwTaskpaneAddin5")]
+    [Guid("EB94E7B2-5C41-4A9E-B832-7F16C2026F66")]
+    [ProgId("Rockbell.SwTaskpaneAddin6")]
     [ClassInterface(ClassInterfaceType.None)]
     public class RockbellSwAddin : ISwAddin
     {
-        public const string AddinGuid = "{DA94E7B2-5C41-4A9E-B832-7F16C2026E55}";
+        public const string AddinGuid = "{EB94E7B2-5C41-4A9E-B832-7F16C2026F66}";
         private object _swApp;
         private object _taskpaneView;
         private RockbellTaskpaneUI _uiControl;
@@ -2065,7 +2141,7 @@ namespace Rockbell.SwAddin
                     object hosted = null;
                     try
                     {
-                        hosted = ComUtil.Inv(_taskpaneView, "AddControl", "Rockbell.TaskpaneUI5", "");
+                        hosted = ComUtil.Inv(_taskpaneView, "AddControl", "Rockbell.TaskpaneUI6", "");
                     }
                     catch
                     {

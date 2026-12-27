@@ -32,7 +32,20 @@
 8. **📸 纯净无杂线独立四视图导出**：临时隐藏基准面、坐标轴和原点杂线，自动居中输出 **等轴测 + 主/俯/左** 4 张高清 PNG 并无感恢复原视图开关。
 9. **🎨 大白话常用材料卡片一键赋予 & 3D 打印热床/花费测算**：一键赋材质密度重算真实重量，自动检测主流桌面 3D 打印机热床适配性与 PLA 耗材克数/花费。
 
-### 二、面向课设、竞赛与外协加工的「工程发厂三件套」
+### 二、单文件离线 3D 交互展厅、装配体干涉急救与 16GB 防蓝屏批处理三件套
+1. **🌐 单文件离线 3D 交互展厅 & 制造级几何热力图（零外部联网 CDN，断网双击即开）**
+   - 一键将当前零件或整机装配体导出为 **1 个独立 `.html` 文件**（发微信/QQ/答辩电脑无需安装 SolidWorks、无需联网双击浏览器即可流畅 360° 旋转、X/Y/Z 实时剖切观察盲孔内腔、拖动 `0%→100%` 爆炸拆解滑块及点击拾取/隐藏零件）；
+   - **内置 4 大制造与装配几何透视模式**：`>45°` 3D 打印悬空支撑热力图、空间体素加速反向射线薄壁脆断热力图（`<0.85 mm` 标红预警）、CNC 铣刀难清内 90° 直角凹谷死角透视（含毛坯去除率测算）、以及装配穿模干涉零件标红 X-Ray 透视；
+   - **🖨️ 一键自动摆平最大平稳底面导出 STL**：自动遍历主平面与大面积几何法向，搜索最低悬空率 + 最大贴床面积姿态并刚体旋转平移至切片机 `Z = 0` 贴底输出二进制 `.stl`。
+2. **🧩 装配体防穿模干涉扫描 & 配合报错急救医生**
+   - 调用 SolidWorks 原生几何碰撞引擎精确测算每对穿模组件的重叠体积（`mm³`），支持在 SW 视口一键高亮放大碰撞对，或一键联动 3D 展厅标红透视；
+   - 遍历 `MateGroup` 揪出红叉过定义/断链配合、黄标警告配合及未锁死欠定义 `(-)` 浮动组件，支持 **「一键临时压缩冲突配合测试恢复 / 解压还原」**，并自动归并整机标准紧固件与轴承采购备品表（含 +15% 余量）。
+3. **🛡️ 16GB 笔记本防蓝屏内存守护、去重增量快照时间机 & 无崩批量转换工厂**
+   - **零子进程毫秒级内存监测**：大屏侧边栏与 SW 右侧任务窗格常驻显示 `SLDWORKS.exe` 物理驻留内存与整机内存占比，支持一键安全关闭非当前活动后台残留文档释放内存；
+   - **防崩溃增量快照时间机**：采用旁路 `SaveAs Copy` 静默留存带时间戳副本（不篡改当前活动路径，内容未变自动 SHA-256 去重，单模型循环保留最近 15 份），闪退或改废后可一键回滚恢复；
+   - **文件夹级防爆内存批量转换工厂**：递归扫描本地文件夹内的 `.SLDPRT / .SLDASM`，严格串行执行 **「静默只读打开 → 导出 STEP / 自动摆平 STL / Parasolid `.x_t` / 单文件 3D 展厅 `.html` → 立即连带子件 `QuitDoc/CloseDoc` 回收内存」**，遇到损坏文件自动跳过并记录原因，整机内存触及红线自动暂停保护。
+
+### 三、面向课设、竞赛与外协加工的「工程发厂三件套」
 1. **整机结构化 BOM 自动汇总**：递归遍历装配体，自动合并同名零件统计总数量、单重、小计重与各加工工艺占比。
 2. **Excel (`.xlsx`) 属性批量编辑与双向安全回写**：
    - 一键导出带冻结表头、工艺下拉框与公式汇总的 `.xlsx` 清单；
@@ -47,14 +60,17 @@
 
 ```mermaid
 flowchart LR
-    UI["Rockbell Studio 大屏工作台<br/>(双输入框渐进式建模单页 UI)"] <--> SRV["本地离线 HTTP 服务<br/>(rockbell/server.py)"]
+    UI["Rockbell Studio 大屏工作台<br/>(双输入框建模 + 3D展厅 + 装配与守护 UI)"] <--> SRV["本地离线 HTTP 服务<br/>(rockbell/server.py)"]
     TP["SW 右侧原生任务窗格插件<br/>(addin/RockbellTaskpaneAddin.cs)"] <--> SRV
-    SRV --> COACH["口语多工序解析 & 缺参诊断引擎<br/>(rockbell/beginner_coach.py)"]
+    SRV --> COACH["口语多工序解析 & 缺参/超纲诊断引擎<br/>(rockbell/beginner_coach.py)"]
+    SRV --> V3D["零外链 WebGL 3D 展厅 & 网格 DFM 热力引擎<br/>(rockbell/viewer3d.py · mesh_dfm.py)"]
+    SRV --> ASM["装配体穿模干涉 & 配合急救医生<br/>(rockbell/assembly_doctor.py)"]
+    SRV --> GUARD["Win32 内存守护 · 快照时间机 · 批量转换工厂<br/>(rockbell/guard_and_batch.py)"]
     SRV --> POSTER["1920x1200 工程规格海报渲染器<br/>(rockbell/poster.py)"]
     SRV --> AUD["建模体检 & 3D打印估算引擎<br/>(rockbell/auditor.py)"]
     SRV --> XLS["Excel BOM 导出 & Diff 回写<br/>(rockbell/excel_sync.py)"]
     SRV --> EXP["模板批量导出 & 作业急救打包<br/>(rockbell/exporter.py)"]
-    SRV <--> DEMO["内置 8 零件巡检车离线工作区<br/>(rockbell/mock_data.py)"]
+    SRV <--> DEMO["内置 8 零件巡检车离线三维工作区<br/>(rockbell/mock_data.py)"]
     SRV <--> COM["多版本持久 STA COM 桥接层<br/>(rockbell/sw_bridge.py)"]
     COM <--> SW["本机 SOLIDWORKS 2018–2026+<br/>(SldWorks.Application.26 ~ .34+)"]
     MAC["SW 顶部工具栏一键宏<br/>(macros/Launch_Rockbell.bas)"] --> SRV
@@ -128,17 +144,28 @@ Rockbell/
 │   └── MACRO_SETUP.md          # 工具栏按钮绑定指南
 ├── docs/
 │   └── ARCHITECTURE.md         # 多版本 COM 晚绑定与 API 降级架构说明
+├── tests/
+│   └── test_rockbell_suite.py  # 离线对抗测试集（口语/防乱画/网格DFM/3D展厅/装配医生/快照/批处理）
 └── rockbell/
     ├── constants.py            # 纯整数枚举常量、常用材料库、打印机尺寸与人话修复指南
-    ├── beginner_coach.py       # 自然语言特征转建模步骤向导、大白话功能词典与紧固公差库
+    ├── beginner_coach.py       # 自然语言特征转建模步骤向导、单位/错别字归一化与超纲诚实拦截
+    ├── mesh_dfm.py             # 纯 Python 三维网格解析、悬空/射线薄壁/CNC内直角检测与自动摆平引擎
+    ├── viewer3d.py             # 零外链单文件 WebGL 3D 离线交互展厅（剖切/爆炸/热力图/BOM联动）
+    ├── assembly_doctor.py      # 装配体穿模干涉分级、配合报错诊断与紧固件备品采购汇总
+    ├── guard_and_batch.py      # 原生 Win32 内存监测、去重增量快照时间机与低内存串行批处理工厂
     ├── poster.py               # 1920×1200 工程规格海报卡矢量与四视图合成引擎
     ├── mock_data.py            # 100% 原创内置巡检小车离线工作区与特征树仿真
-    ├── sw_bridge.py            # 多版本线程安全持久 STA COM 桥接、特征树整理与自动建模器
+    ├── sw_bridge.py            # 多版本线程安全持久 STA COM 桥接、干涉配合诊断与自动建模器
     ├── auditor.py              # 建模扣分点体检、跨版本兼容矩阵与 3D 打印估算器
     ├── excel_sync.py           # 带下拉框的 Excel BOM 生成与修改 Diff 解析器
     ├── exporter.py             # 模板化批量多格式导出与发厂/交作业 ZIP 打包器
     ├── server.py               # 纯标准库本地 HTTP 服务
     └── static/index.html       # 瑞士工业浅色白橙风格单页工作室界面
+```
+
+### 运行离线回归与对抗测试集
+```bash
+python tests/test_rockbell_suite.py
 ```
 
 ---

@@ -174,13 +174,16 @@ def build_release_zip(
                 comp = by_name[item["file_name"]]
                 for rel_out in item["outputs"]:
                     ext = os.path.splitext(rel_out)[1].lower().lstrip(".")
-                    if is_live and bridge is not None and os.path.exists(comp["file_path"]):
+                    if is_live and bridge is not None:
+                        if comp.get("suppressed"):
+                            errors.append(f"{rel_out}: 组件已压缩，跳过导出")
+                            continue
                         tmp_dst = os.path.join(td, rel_out.replace("/", os.sep))
                         src_for_ext = comp["drawing_path"] if (ext in ("pdf", "dwg") and comp.get("has_drawing")) else comp["file_path"]
                         is_flat = ext == "dxf" and comp.get("is_sheet_metal") and not comp.get("has_drawing")
                         try:
                             ok = bridge.export_single_file(src_for_ext, tmp_dst, flat_pattern_dxf=is_flat)
-                            if ok and os.path.exists(tmp_dst):
+                            if ok and os.path.exists(tmp_dst) and os.path.getsize(tmp_dst) > 0:
                                 zf.write(tmp_dst, arcname=rel_out)
                                 exported_files += 1
                             else:
@@ -245,6 +248,19 @@ def build_beginner_homework_zip(
                 zf.write(top_path, arcname=f"01_SolidWorks源文件全集/{bn}")
                 seen_native.add(bn.lower())
                 packed_count += 1
+            elif is_live and bridge is not None and snapshot.get("doc_type") in (1, 2):
+                # Active unsaved document (e.g. "零件1"): save a native .SLDPRT/.SLDASM copy into the homework bundle!
+                ext_nat = ".SLDASM" if snapshot.get("doc_type") == 2 else ".SLDPRT"
+                raw_stem = sanitize_filename(os.path.splitext(snapshot.get("doc_title") or "未命名零件")[0])
+                nat_fn = f"{raw_stem}{ext_nat}"
+                tmp_nat = os.path.join(td, nat_fn)
+                try:
+                    if bridge.export_single_file("", tmp_nat):
+                        zf.write(tmp_nat, arcname=f"01_SolidWorks源文件全集/{nat_fn}")
+                        seen_native.add(nat_fn.lower())
+                        packed_count += 1
+                except Exception:
+                    pass
 
             for comp in report["components"]:
                 fp = comp["file_path"]
@@ -270,13 +286,15 @@ def build_beginner_homework_zip(
             # 2. Low-version lab rescue (.x_t + .step)
             if include_low_version_rescue:
                 if is_live and bridge is not None:
-                    # Export top-level model if saved on disk, plus each part
+                    # Export top-level model (even if unsaved in memory!), plus each distinct saved part
                     targets = []
                     if top_path and os.path.exists(top_path):
-                        targets.append((os.path.splitext(os.path.basename(top_path))[0], top_path))
+                        targets.append((sanitize_filename(os.path.splitext(os.path.basename(top_path))[0]), top_path))
+                    elif snapshot.get("doc_type") in (1, 2):
+                        targets.append((sanitize_filename(os.path.splitext(snapshot.get("doc_title") or "Model")[0]), ""))
                     for comp in report["components"]:
                         if os.path.exists(comp["file_path"]) and comp["file_path"] != top_path:
-                            targets.append((os.path.splitext(comp["file_name"])[0], comp["file_path"]))
+                            targets.append((sanitize_filename(os.path.splitext(comp["file_name"])[0]), comp["file_path"]))
                     for stem, src_p in targets:
                         for ext in ("x_t", "step"):
                             dst_p = os.path.join(td, f"{stem}.{ext}")

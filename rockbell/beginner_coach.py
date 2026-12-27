@@ -97,8 +97,239 @@ INCREMENTAL_STEP_TEMPLATES: List[Dict[str, Any]] = [
 
 
 # ============================================================================
-# 2. Colloquial Dimension & Coordinate Parsing Utilities
+# 2. Colloquial Normalization, Unsupported-Scope Guard & Dimension Utilities
 # ============================================================================
+_CN_DIGIT_VALS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+
+
+def _cn_num_to_int(cn: str) -> Optional[int]:
+    s = (cn or "").strip()
+    if not s:
+        return None
+    if s in _CN_DIGIT_VALS:
+        return _CN_DIGIT_VALS[s]
+    if s == "十":
+        return 10
+    if s.startswith("十") and len(s) == 2 and s[1] in _CN_DIGIT_VALS:
+        return 10 + _CN_DIGIT_VALS[s[1]]
+    if s.endswith("十") and len(s) == 2 and s[0] in _CN_DIGIT_VALS:
+        return _CN_DIGIT_VALS[s[0]] * 10
+    if len(s) == 3 and s[1] == "十" and s[0] in _CN_DIGIT_VALS and s[2] in _CN_DIGIT_VALS:
+        return _CN_DIGIT_VALS[s[0]] * 10 + _CN_DIGIT_VALS[s[2]]
+    return None
+
+
+def _normalize_colloquial_input(text: str) -> str:
+    """Normalize full-width chars, beginner typos, cm/dm units -> mm, and Chinese count numerals."""
+    if not text:
+        return ""
+    s = text.translate(str.maketrans("０１２３４５６７８９．＊✕φΦ∅", "0123456789.*×ØØØ"))
+    # Common beginner typos & colloquialisms (safe non-ambiguous replacements)
+    for bad, good in (
+        ("导圆角", "圆角"),
+        ("倒原角", "圆角"),
+        ("倒园角", "圆角"),
+        ("原角", "圆角"),
+        ("园角", "圆角"),
+        ("斜倒角", "倒角"),
+        ("到角", "倒角"),
+        ("导角", "倒角"),
+        ("螺丝洞", "螺丝孔"),
+        ("圆窟窿", "圆孔"),
+        ("窟窿眼", "圆孔"),
+        ("掏成空壳", "抽壳"),
+        ("抽空成壳", "抽壳"),
+        ("正中心", "正中间"),
+    ):
+        s = s.replace(bad, good)
+
+    # Shorthand "10*6*1厘米" / "10×6cm" -> convert all components in the shorthand group to mm
+    def _conv_xyz3_cm(m: re.Match) -> str:
+        factor = 100.0 if m.group(6).lower() in ("分米", "dm") else 10.0
+        a, b, c = float(m.group(1)) * factor, float(m.group(3)) * factor, float(m.group(5)) * factor
+        return f"{a:g}{m.group(2)}{b:g}{m.group(4)}{c:g}毫米"
+
+    def _conv_xyz2_cm(m: re.Match) -> str:
+        factor = 100.0 if m.group(4).lower() in ("分米", "dm") else 10.0
+        a, b = float(m.group(1)) * factor, float(m.group(3)) * factor
+        return f"{a:g}{m.group(2)}{b:g}毫米"
+
+    s = re.sub(
+        r"(\d+(?:\.\d+)?)\s*([*x×]|乘以?)\s*(\d+(?:\.\d+)?)\s*([*x×]|乘以?)\s*(\d+(?:\.\d+)?)\s*(厘米|公分|cm|分米|dm)(?![a-zA-Z])",
+        _conv_xyz3_cm,
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"(\d+(?:\.\d+)?)\s*([*x×]|乘以?)\s*(\d+(?:\.\d+)?)\s*(厘米|公分|cm|分米|dm)(?![a-zA-Z])",
+        _conv_xyz2_cm,
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"(\d+(?:\.\d+)?)\s*(?:厘米|公分|cm)(?![a-zA-Z])",
+        lambda m: f"{float(m.group(1)) * 10.0:g}毫米",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"(\d+(?:\.\d+)?)\s*(?:分米|dm)(?![a-zA-Z])",
+        lambda m: f"{float(m.group(1)) * 100.0:g}毫米",
+        s,
+        flags=re.IGNORECASE,
+    )
+
+    # Convert Chinese count numerals only before explicit feature-count nouns (preserves "四个角", "两条槽", "两头")
+    def _conv_cn_cnt(m: re.Match) -> str:
+        val = _cn_num_to_int(m.group(1))
+        return f"{val}{m.group(2)}" if val is not None else m.group(0)
+
+    s = re.sub(
+        r"(?<![一二两三四五六七八九十第周])([二两三四五六七八九十]{1,3})\s*(个(?=\s*(?:直径|外径|半径|[øØΦmM]\d|圆?通?孔|盲孔|沉头孔|安装孔|螺丝孔|小?孔|圆?洞|眼|齿|凸耳))|个齿|处(?=\s*(?:孔|洞|槽)))",
+        _conv_cn_cnt,
+        s,
+    )
+    return s
+
+
+def _check_unsupported_cad_request(raw: str, stage: str = "base") -> Optional[Dict[str, Any]]:
+    """Honest out-of-scope detector: NEVER silently draw a fake box/pipe/gear when the user asks
+    for springs, bevel/helical gears, freeform lofts, text engraving, or in-place dimension edits."""
+    txt = (raw or "").strip()
+    low = txt.lower()
+    if not txt:
+        return None
+
+    # 1. Springs / Helical threads
+    if any(k in low for k in ("弹簧", "螺旋线", "涡状线", "麻花钻", "攻真螺纹", "实体螺纹牙", "外螺纹牙", "螺旋槽")):
+        return {
+            "diagnosis": {
+                "ok": False,
+                "status": "unsupported",
+                "stage": stage,
+                "redirect_stage": "",
+                "recognized_summary": "螺旋线 / 弹簧 / 实体螺纹扫描（需手动曲线建模）",
+                "error_title": "暂不支持全自动生成螺旋弹簧或实体螺纹牙（绝不乱画假模型充数）",
+                "error_detail": f"「{txt}」需要三维螺旋空间曲线扫描，当前离线参数化引擎仅针对规则机械拉伸/回转/孔槽/圆角特征做 100% 精确生成。",
+                "how_to_fix": "请直接按下方为您生成的 SolidWorks 标准 3 步手动菜单路径绘制，20 秒即可完成！",
+                "missing_fields": [],
+                "quick_examples": [
+                    "画一个外径24转弯半径45壁厚2的90度弯管",
+                    "画一个直径40高60的圆柱",
+                ],
+            },
+            "steps": [
+                _enrich_step_card({
+                    "step": 1,
+                    "phase": "基准圆与螺旋线",
+                    "title": "画底圆并生成三维螺旋线 (Helix/Spiral)",
+                    "menu": "上视基准面画底圆 → 插入 → 曲线 → 螺旋线/涡状线",
+                    "shortcut": "定螺距与圈数",
+                    "detail": "在上视基准面以原点画弹簧中径圆，退出草图后点『插入 → 曲线 → 螺旋线/涡状线』，设置『螺距和圈数』（或高度和圈数）打勾。",
+                }, "base"),
+                _enrich_step_card({
+                    "step": 2,
+                    "phase": "圆形轮廓扫描",
+                    "title": "开启「圆形轮廓扫描」一键生成弹簧实体",
+                    "menu": "特征 → 扫描 (Swept Boss/Base) → 勾选『圆形轮廓』",
+                    "shortcut": "无需单独画截面基准面",
+                    "detail": "SolidWorks 2016+ 无需建垂直基准面：直接点『特征 → 扫描』，切到『圆形轮廓』填入钢丝线径，路径点选刚才的螺旋线打勾即成！",
+                }, "add"),
+            ],
+        }
+
+    # 2. Complex non-spur gears (bevel, helical, worm, rack)
+    if any(k in low for k in ("斜齿轮", "锥齿轮", "伞齿轮", "人字齿", "蜗杆", "蜗轮", "齿条", "链轮")):
+        return {
+            "diagnosis": {
+                "ok": False,
+                "status": "unsupported",
+                "stage": stage,
+                "redirect_stage": "",
+                "recognized_summary": "复杂空间啮合传动件（建议调取 SW 内置国标 Toolbox）",
+                "error_title": "自动生成器仅支持标准「渐开线直齿轮」，斜齿/锥齿/蜗轮请直接调取内置国标库",
+                "error_detail": f"「{txt}」涉及空间螺旋角或球面渐开线，为避免画出错误齿形误导加工，已拦截自动假模型。",
+                "how_to_fix": "在 SolidWorks 右侧打开『设计库 → Toolbox → GB → 动力传动 → 齿轮』拖出即可生成 100% 国标啮合模型；若只需普通直齿轮，请改写『直齿轮』。",
+                "missing_fields": [],
+                "quick_examples": [
+                    "画一个20个齿、模数4、齿宽厚16的直齿轮",
+                ],
+            },
+            "steps": [
+                _enrich_step_card({
+                    "step": 1,
+                    "phase": "调用国标 Toolbox",
+                    "title": "从 SolidWorks 右侧设计库直接生成 GB 标准齿轮/蜗杆",
+                    "menu": "右侧任务窗格『设计库』→ Toolbox → 现在插入 → GB → 动力传动 → 齿轮",
+                    "shortcut": "右键『生成零件』防关联丢失",
+                    "detail": "右键对应锥齿轮/斜齿轮图标选『生成零件』，在左侧面板填入模数、齿数、螺旋角/压力角与轴孔直径打勾，另存为独立 .SLDPRT 即可。",
+                }, "base"),
+            ],
+        }
+
+    # 3. Freeform lofts / organic surfaces / 3D text engraving
+    if any(k in low for k in ("莫比乌斯", "汽车外壳", "鼠标外壳", "曲面放样", "放样曲面", "边界曲面", "自由曲面", "螺旋桨", "叶轮", "刻字", "印字", "浮雕字", "包覆")):
+        is_text = any(k in low for k in ("刻字", "印字", "浮雕字", "包覆"))
+        return {
+            "diagnosis": {
+                "ok": False,
+                "status": "unsupported",
+                "stage": stage,
+                "redirect_stage": "",
+                "recognized_summary": "文字包覆雕刻" if is_text else "多截面放样 / 自由曲面造型",
+                "error_title": "文字雕刻与自由放样曲面需在视口手动拾取字体/引导线，暂不支持纯口语盲画",
+                "error_detail": f"「{txt}」属于{'表面文字雕刻（需排版字体位置）' if is_text else '自由曲面/放样造型（需多基准面截面与引导线控制）'}。",
+                "how_to_fix": "请按下方生成的 SolidWorks 标准菜单步骤在窗口内手动操作。",
+                "missing_fields": [],
+                "quick_examples": [
+                    "画一块长100宽60厚10的底板",
+                    "在正中间上下打一个直径16的贯穿圆孔",
+                ],
+            },
+            "steps": [
+                _enrich_step_card({
+                    "step": 1,
+                    "phase": "文字包覆雕刻" if is_text else "多平面放样造型",
+                    "title": "用『草图文字 + 包覆 (Wrap)』在平面或圆柱面刻字" if is_text else "建立平行基准面画多个截面并用『放样凸台 (Loft)』连接",
+                    "menu": "草图 → 文字 (A) → 特征 → 包覆 (Wrap)" if is_text else "参考几何体 → 基准面 → 特征 → 放样凸台/基体",
+                    "shortcut": "蚀雕=凹字 / 浮雕=凸字" if is_text else "对齐截面控制点防扭曲",
+                    "detail": (
+                        "在目标平面（或切平面）新建草图点『A 文字』输入内容调好字号，退出草图点『特征 → 包覆』，选蚀雕（凹入）或浮雕（凸出），填深度 0.8~1.5 mm 点选目标面打勾。"
+                        if is_text else
+                        "用『参考几何体 → 基准面』建 2~3 个间距平面，分别画闭合截面草图，点『特征 → 放样凸台/基体』依次点选各截面同一侧对应点即可。"
+                    ),
+                }, "modify" if is_text else "base"),
+            ],
+        }
+
+    # 4. In-place edit of previous feature requested in Stage 2 incremental box
+    has_edit_verb = bool(re.search(r"(?:改大|改小|改矮|改高|改宽|改窄|改薄|改厚|改成|修改|撤回|撤销|删掉上一步|重画上一步)", low))
+    if stage == "incremental" and (
+        has_edit_verb
+        or (any(k in low for k in ("刚才那", "上一步", "上一个")) and any(e in low for e in ("改", "换", "删", "错", "不对")))
+    ):
+        return {
+            "diagnosis": {
+                "ok": False,
+                "status": "unsupported",
+                "stage": "incremental",
+                "redirect_stage": "",
+                "recognized_summary": "修改已有特征的历史尺寸",
+                "error_title": "【下一步】输入框用于追加新特征；改上一步尺寸请点『↩ 撤销最后一步』重输",
+                "error_detail": f"「{txt}」是在修改已生成特征的尺寸，直接叠加会在原零件上重复打孔或长出多余凸台。",
+                "how_to_fix": "最快方法：① 点页面顶部的『↩ 撤销最后一步』删掉刚才那步，再用新尺寸执行一次；或 ② 在 SolidWorks 左侧特征树双击对应特征，直接双击蓝色尺寸数字修改并按 Ctrl+B 重建！",
+                "missing_fields": [],
+                "quick_examples": [
+                    "在正中间上下打一个直径20的贯穿圆孔",
+                    "把四个角倒成半径5的圆角",
+                ],
+            },
+            "steps": [],
+        }
+
+    return None
+
+
 def _split_main_and_parens(text: str) -> Tuple[str, str]:
     """Separate explanatory parentheticals '（...）' / '(...)' so remarks like '（顺着140方向）'
     or '（按原来80乘80方块的中心算）' never pollute primary dimensions, while remaining queryable."""
@@ -222,7 +453,7 @@ def _bdim(text: str, kw_pat: str, default: float = 0.0) -> float:
         return val * 10.0 if unit in ("cm", "厘米", "公分") else val
 
     m2 = re.search(
-        rf"(\d+(?:\.\d+)?)\s*(cm|厘米|公分|mm|毫米)?\s*(?:的|厚|宽|长|高|深)?\s*(?:的)?\s*(?:{kw_pat})",
+        rf"(?<![mMrRdDcCøØΦ\d.])(\d+(?:\.\d+)?)\s*(cm|厘米|公分|mm|毫米)?\s*(?:的|厚|宽|长|高|深)?\s*(?:的)?\s*(?:{kw_pat})",
         text,
         re.IGNORECASE,
     )
@@ -271,7 +502,7 @@ _BASE_SOLID_NOUNS = (
     "六角", "六边形", "六棱柱", "螺母", "八角", "八棱柱", "五边形", "三棱柱", "多边形", "多棱柱",
     "五角星", "六角星", "星形", "齿轮", "直齿轮", "齿盘",
     "哑铃", "葫芦", "阶梯轴", "传动轴", "阶梯圆轴", "定位轴肩",
-    "弯管", "弹簧", "十字", "工字", "h型", "h形", "u型", "u形", "凹槽", "槽钢",
+    "弯管", "十字", "工字", "h型", "h形", "u型", "u形", "凹槽", "槽钢",
     "t型", "t形", "丁字", "l型", "l形", "角铁", "角码", "直角支架", "支架", "安装架",
     "梯形", "燕尾", "楔形", "斜坡块", "三角块", "半圆柱", "拱门", "拱形", "d型轴",
     "法兰", "端盖", "轴套", "夹持座", "外壳", "盒子", "盒盖", "收纳盒", "壳体", "防护壳",
@@ -280,6 +511,7 @@ _BASE_SOLID_NOUNS = (
 
 _ACTION_VERBS = (
     "磨成", "磨个", "磨圆", "磨一圈", "磨一个", "倒成", "倒个", "倒一圈", "倒一个", "倒圆", "倒角",
+    "修圆", "弄圆", "搞圆", "变圆",
     "削出", "削一圈", "削一个", "削个", "削成", "削掉", "削平",
     "掀开", "抽壳", "掏空", "挖空", "掏一个", "掏个", "浅浅掏", "浅掏", "掏一圈", "掏穿",
     "捅穿", "打穿", "打通", "打一个", "打个", "打4", "打6", "打8", "打3", "打2", "均匀打", "各打", "一字排开打", "对穿",
@@ -709,7 +941,7 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
         and any(k in clean_main for k in ("长出", "立起", "鼓", "加"))
     )
     is_fillet_op = (
-        (any(k in fillet_check_txt for k in ("圆角", "倒圆", "磨圆", "导圆")) or bool(re.search(r"(?:倒|磨)\s*[rR]\s*\d", fillet_check_txt)))
+        (any(k in fillet_check_txt for k in ("圆角", "倒圆", "磨圆", "导圆", "修圆", "弄圆", "搞圆", "变圆", "圆滑", "r角")) or bool(re.search(r"(?:倒|磨|修|弄)\s*[rR]\s*\d", fillet_check_txt)))
         and not is_corner_bosses
     )
     is_chamfer_op = any(k in clean_main for k in ("倒角", "斜角", "去毛刺", "切斜角")) or bool(re.search(r"(?:倒|削)\s*[cC]\s*\d", clean_main))
@@ -763,7 +995,7 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
     )
     if is_cut_action:
         is_rect_shape = (
-            any(k in clean_main for k in ("方缺口", "出线缺口", "方形凹坑", "方孔", "方槽", "矩形", "减重底槽", "底槽", "u型通槽", "通槽", "叉口", "避空槽", "缺口"))
+            any(k in clean_main for k in ("方缺口", "出线缺口", "方形凹坑", "方坑", "方形坑", "方形槽", "方孔", "方洞", "方槽", "方盲槽", "盲槽", "凹槽", "矩形", "减重底槽", "底槽", "u型通槽", "通槽", "叉口", "避空槽", "缺口"))
             and not is_round_hole and not is_obround and not is_keyway and not is_outer_groove and not is_annular_pocket and not is_dovetail and not is_t_slot
         )
     else:
@@ -1259,7 +1491,7 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
             elif any(k in desc for k in ("u型", "u形", "叉口", "从顶面正中间往下", "从顶面往下")) and (depth > 0 or "通槽" in desc):
                 open_s = "top_through_z"
                 slot_span_x = lr_wid if lr_wid > 0 else _bdim(clean_main, r"左右宽|槽宽|宽", width)
-            elif depth > 0:
+            elif depth > 0 or any(k in desc for k in ("方坑", "方形坑", "凹坑", "盲槽", "方盲槽", "盲坑")):
                 open_s = "top_pocket"
             op_cfg = {
                 "op": "cut_rect_slot",
@@ -1348,7 +1580,7 @@ def _parse_single_incremental_clause(desc: str, prev_end_pos: str = "") -> Tuple
             "detail": f"在目标表面居中画 {eff_l:g}×{eff_w:g} mm 矩形，向外拉伸 {eff_h:g} mm 并合并为一体。",
         })
 
-    elif any(k in clean_main for k in ("圆", "柱", "杆", "棒", "管", "盘", "法兰", "轮毂", "凸台", "立", "长出", "鼓出", "接出", "接一", "加")):
+    elif any(k in clean_main for k in ("圆柱", "圆台", "圆杆", "圆棒", "圆管", "圆筒", "圆盘", "圆饼", "圆轴", "细轴", "粗轴", "轴段", "柱子", "细杆", "法兰", "轮毂", "凸台")) and not is_cut_action:
         is_end_flange = any(k in clean_main for k in ("法兰", "圆饼", "圆盘"))
         eff_h = (
             _bdim(clean_main, r"往上长|往上高|往外凸出|凸出|长|高|伸出", 0.0)
@@ -1407,8 +1639,8 @@ def _diagnose_single_incremental_clause(clause: str, op_cfg: Optional[Dict[str, 
     # 1. Stage mismatch: user typed a brand-new standalone base part into the Next-Step incremental box!
     if any(raw.startswith(p) for p in ("画一个", "画个", "画一块", "先搞", "先画", "先整", "新建", "给我画", "帮我画", "一口气")) and not any(
         k in raw for k in (
-            "当前", "顶", "底", "左", "右", "前", "后", "中间", "正中", "再", "继续",
-            "往上", "往下", "往外", "叠加", "加一", "立一", "长出", "打", "挖", "切", "钻", "掏", "倒", "磨", "抽壳",
+            "当前", "已有", "在顶面", "在底面", "从顶面", "从底面", "在左侧", "在右侧", "在正面", "在背面",
+            "在正中", "在中间", "往上长", "往下切", "往下钻", "往里", "叠加",
         )
     ):
         return {
@@ -1959,7 +2191,19 @@ def parse_incremental_step(description: str) -> Dict[str, Any]:
             "op_cfgs": [],
         }
 
-    desc = raw_in
+    unsup_inc = _check_unsupported_cad_request(raw_in, stage="incremental")
+    if unsup_inc is not None:
+        return {
+            "input_description": raw_in,
+            "is_incremental": True,
+            "diagnosis": unsup_inc["diagnosis"],
+            "order_tips": [unsup_inc["diagnosis"]["how_to_fix"]],
+            "steps": unsup_inc["steps"],
+            "op_cfg": None,
+            "op_cfgs": [],
+        }
+
+    desc = _normalize_colloquial_input(raw_in)
     sub_clauses = _split_compound_clauses(desc)
     op_cfgs: List[Dict[str, Any]] = []
     all_steps: List[Dict[str, Any]] = []
@@ -2077,7 +2321,7 @@ def _parse_single_base_clause(desc: str, has_follow_ups: bool = False) -> Tuple[
     is_cone = any(k in clean_main for k in ("圆锥", "圆台", "锥体", "锥形", "喇叭")) or is_funnel
     is_cube = any(k in clean_main for k in ("正方体", "立方体", "正方块"))
     is_polygon = any(k in clean_main for k in ("六角", "六边形", "六棱柱", "螺母", "八角", "八棱柱", "五边形", "三棱柱", "正多边形", "多棱柱")) and not ("法兰圆饼" in clean_main or "圆形法兰" in clean_main)
-    is_sweep = any(k in clean_main for k in ("弯管", "扫描", "扫掠", "弹簧", "螺旋"))
+    is_sweep = any(k in clean_main for k in ("弯管", "扫描", "扫掠"))
     is_cross = ("十字" in desc) and not any(k in full_low for k in ("十字槽", "十字t槽", "十字t型槽", "t型槽", "十字通槽"))
     is_h_beam = any(k in full_low for k in ("工字", "h型", "h形"))
     is_trapezoid = any(k in clean_main for k in ("梯形", "燕尾块")) and "燕尾槽" not in clean_main
@@ -2551,7 +2795,20 @@ def generate_modeling_recipe(description: str) -> Dict[str, Any]:
             "live_builder": None,
         }
 
-    desc = raw_in
+    unsup_base = _check_unsupported_cad_request(raw_in, stage="base")
+    if unsup_base is not None:
+        return {
+            "input_description": raw_in,
+            "extracted_params": None,
+            "diagnosis": unsup_base["diagnosis"],
+            "prep_tip": "提示：复杂空间曲线/自由曲面建议在 SolidWorks 视口按下方标准路径手动完成。",
+            "finish_tip": "完工自检：按 Ctrl+Q 强制完整重建，确认无几何自相交错误。",
+            "order_tips": [unsup_base["diagnosis"]["how_to_fix"]],
+            "steps": unsup_base["steps"],
+            "live_builder": None,
+        }
+
+    desc = _normalize_colloquial_input(raw_in)
     clauses = _split_compound_clauses(desc)
 
     # Case 1: Pure incremental modifier(s) typed into Step-1 Base box (e.g. "四个角磨成R5圆角" or "在中间打直径16的孔")
